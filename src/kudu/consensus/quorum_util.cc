@@ -39,16 +39,6 @@ DEFINE_int32(
     3,
     "Default size of quorum when QuorumId is used");
 
-DEFINE_bool(
-    raft_reject_standby_voter,
-    false,
-    "Reject a Raft configuration with a VOTER that is also a standby member. "
-    "Enable only after every member of the ring runs a build with this flag "
-    "and no committed or pending configuration has one. The check runs on "
-    "most paths that load, change or persist a configuration, including "
-    "startup log replay, so an existing bad configuration can stall "
-    "replication, block a restart or crash the server.");
-
 using google::protobuf::RepeatedPtrField;
 using kudu::pb_util::SecureDebugString;
 using kudu::pb_util::SecureShortDebugString;
@@ -350,14 +340,6 @@ Status verifyRaftConfig(const RaftConfigPB& config) {
       return Status::IllegalState(
           fmt::format(
               "Peer: {} has no member type set. RaftConfig: {}",
-              peer.permanent_uuid(),
-              SecureShortDebugString(config)));
-    }
-    if (FLAGS_raft_reject_standby_voter &&
-        peer.member_type() == RaftPeerPB::VOTER && isStandbyMember(peer)) {
-      return Status::IllegalState(
-          fmt::format(
-              "Peer: {} is both a VOTER and a standby member. RaftConfig: {}",
               peer.permanent_uuid(),
               SecureShortDebugString(config)));
     }
