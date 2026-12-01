@@ -180,5 +180,7 @@ DECLARE_dynamic_timeseries(raftChecksumRejectedPayloads, 1);
 DECLARE_dynamic_timeseries(raftChecksumReceivedChecks, 1);
 DECLARE_dynamic_timeseries(raftChecksumReceivedMismatches, 1);
 DECLARE_dynamic_timeseries(raftChecksumReceivedCorruptAppendAttempts, 1);
+DECLARE_dynamic_timeseries(raftChecksumIncompleteReads, 1);
+DECLARE_dynamic_timeseries(raftChecksumInvalidEventLengths, 1);
 
 } // namespace kudu

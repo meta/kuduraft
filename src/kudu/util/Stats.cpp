@@ -465,4 +465,29 @@ DEFINE_dynamic_timeseries(
     "{}.received_corrupt_append_attempts",
     facebook::fb303::ExportType::SUM);
 
+// Leader, per payload it refuses to replicate because its IO cache can't be
+// framed. incomplete_reads: reading the cache stopped before its end, as on a
+// read or seek error, or the cache ended inside an event header; with
+// rpl_raft_reject_incomplete_io_cache_reads OFF, one whose read stopped at an
+// event boundary is counted but not refused by this check.
+// invalid_event_lengths: an event's length is shorter than its header, above
+// the maximum, or past the end of the cache, as when the cache ends inside an
+// event body; or a field length in a config change's Metadata event doesn't
+// fit. A refused payload counts once here. Events checked before the refusal
+// still count above, and if one mismatched, the payload also counts as a
+// mismatch, and as a rejection in a mode that rejects mismatches. Not counted:
+// a failed read of the GTID, Metadata or config-change event at the start of
+// the cache, including a cache that ends inside its first event header or the
+// one after the GTID event, and other serialization errors, such as a failed
+// allocation.
+DEFINE_dynamic_timeseries(
+    raftChecksumIncompleteReads,
+    "{}.incomplete_reads",
+    facebook::fb303::ExportType::SUM);
+
+DEFINE_dynamic_timeseries(
+    raftChecksumInvalidEventLengths,
+    "{}.invalid_event_lengths",
+    facebook::fb303::ExportType::SUM);
+
 } // namespace kudu
