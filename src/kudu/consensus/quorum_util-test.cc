@@ -29,6 +29,7 @@
 #include <fmt/format.h>
 #include "kudu/common/common.pb.h"
 #include "kudu/consensus/metadata.pb.h"
+#include "kudu/util/logging_test_util.h"
 #include "kudu/util/status.h"
 #include "kudu/util/test_macros.h"
 
@@ -434,6 +435,19 @@ TEST(QuorumUtilTest, TestIsRaftConfigVoter) {
   RaftPeerPB* peerC;
   ASSERT_OK(getRaftConfigMember(&config, "C", &peerC));
   ASSERT_FALSE(replicaTypesEqual(*peerB, *peerC));
+}
+
+TEST(QuorumUtilTest, TestVerifyRaftConfigWarnsOnStandbyVoter) {
+  auto config = createConfig({{"A", V}, {"B", V}, {"C", N}});
+  config.set_opid_index(1);
+  config.mutable_peers(1)->mutable_attrs()->set_standby_start_timestamp(1);
+  config.mutable_peers(2)->mutable_attrs()->set_standby_start_timestamp(1);
+  StringVectorSink sink;
+  ScopedRegisterSink registered(&sink);
+  ASSERT_OK(verifyRaftConfig(config));
+  ASSERT_EQ(sink.loggedMsgs().size(), 1);
+  ASSERT_STR_CONTAINS(
+      sink.loggedMsgs()[0], "Peer: B is both a VOTER and a standby member");
 }
 
 // Tests paremeterized by the policy on the replica majority's health.

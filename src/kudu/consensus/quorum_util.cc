@@ -30,6 +30,7 @@
 #include "kudu/gutil/macros.h"
 #include "kudu/gutil/port.h"
 #include "kudu/gutil/strings/join.h"
+#include "kudu/util/logging.h"
 #include "kudu/util/pb_util.h"
 #include "kudu/util/status.h"
 
@@ -342,6 +343,13 @@ Status verifyRaftConfig(const RaftConfigPB& config) {
               "Peer: {} has no member type set. RaftConfig: {}",
               peer.permanent_uuid(),
               SecureShortDebugString(config)));
+    }
+    // Logged, not refused: a node must still load a config it already holds.
+    if (peer.member_type() == RaftPeerPB::VOTER && isStandbyMember(peer)) {
+      KLOG_EVERY_N_SECS(WARNING, 60)
+          << "Peer: " << peer.permanent_uuid()
+          << " is both a VOTER and a standby member. RaftConfig: "
+          << SecureShortDebugString(config) << kThrottleMsg;
     }
   }
 
