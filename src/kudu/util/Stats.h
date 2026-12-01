@@ -166,4 +166,19 @@ DECLARE_dynamic_timeseries(timeoutConnectionKill, 1);
 // every key at zero, whether archival is on or off.
 DECLARE_dynamic_timeseries(truncatedBinlogArchive, 1);
 
+// --- mysql_raft: Raft end-to-end binlog checksum, leader and follower ---
+// ODS prefix of the counters below.
+inline constexpr std::string_view kRaftChecksumStatsTag = "raft_checksum";
+DECLARE_dynamic_timeseries(raftChecksumHeaderChecks, 1);
+DECLARE_dynamic_timeseries(raftChecksumHeaderMismatches, 1);
+DECLARE_dynamic_timeseries(raftChecksumMissingEvents, 1);
+DECLARE_dynamic_timeseries(raftChecksumFullEventChecks, 1);
+DECLARE_dynamic_timeseries(raftChecksumFullEventMismatches, 1);
+DECLARE_dynamic_timeseries(raftChecksumUnavailableTrxs, 1);
+DECLARE_dynamic_timeseries(raftChecksumMismatchPayloads, 1);
+DECLARE_dynamic_timeseries(raftChecksumRejectedPayloads, 1);
+DECLARE_dynamic_timeseries(raftChecksumReceivedChecks, 1);
+DECLARE_dynamic_timeseries(raftChecksumReceivedMismatches, 1);
+DECLARE_dynamic_timeseries(raftChecksumReceivedCorruptAppendAttempts, 1);
+
 } // namespace kudu

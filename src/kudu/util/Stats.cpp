@@ -393,4 +393,75 @@ DEFINE_dynamic_timeseries(
     "truncated_binlog_archive.{}",
     facebook::fb303::ExportType::SUM);
 
+// ---- mysql_raft: Raft end-to-end binlog checksum (kRaftChecksumStatsTag) ----
+
+// Leader, per event of a payload that stored checksums, with verification on:
+// each event counts in header_checks or missing_events, and header_mismatches
+// is the failing subset of header_checks. full_event_checks compare the CRC of
+// the bytes with the one built from the stored checksums, in WARNING only.
+DEFINE_dynamic_timeseries(
+    raftChecksumHeaderChecks,
+    "{}.header_checks",
+    facebook::fb303::ExportType::SUM);
+
+DEFINE_dynamic_timeseries(
+    raftChecksumHeaderMismatches,
+    "{}.header_mismatches",
+    facebook::fb303::ExportType::SUM);
+
+DEFINE_dynamic_timeseries(
+    raftChecksumMissingEvents,
+    "{}.missing_events",
+    facebook::fb303::ExportType::SUM);
+
+DEFINE_dynamic_timeseries(
+    raftChecksumFullEventChecks,
+    "{}.full_event_checks",
+    facebook::fb303::ExportType::SUM);
+
+DEFINE_dynamic_timeseries(
+    raftChecksumFullEventMismatches,
+    "{}.full_event_mismatches",
+    facebook::fb303::ExportType::SUM);
+
+// Leader: transactions that stored no checksums while verification is on. They
+// are sent unchecked.
+DEFINE_dynamic_timeseries(
+    raftChecksumUnavailableTrxs,
+    "{}.unavailable_trxs",
+    facebook::fb303::ExportType::SUM);
+
+// Leader, per payload (transaction, rotation, no-op or config change): those
+// with a mismatch, and those rejected for it in ENABLE, each of which steps
+// the leader down.
+DEFINE_dynamic_timeseries(
+    raftChecksumMismatchPayloads,
+    "{}.mismatch_payloads",
+    facebook::fb303::ExportType::SUM);
+
+DEFINE_dynamic_timeseries(
+    raftChecksumRejectedPayloads,
+    "{}.rejected_payloads",
+    facebook::fb303::ExportType::SUM);
+
+// Follower verify-before-append. The leader resends a rejected entry on every
+// heartbeat and the follower verifies each delivery again, so these recount on
+// retries. received_checks are event CRC checks and received_mismatches the
+// failing subset; received_corrupt_append_attempts are rejected deliveries,
+// including events too corrupt to parse, whose CRC isn't checked.
+DEFINE_dynamic_timeseries(
+    raftChecksumReceivedChecks,
+    "{}.received_checks",
+    facebook::fb303::ExportType::SUM);
+
+DEFINE_dynamic_timeseries(
+    raftChecksumReceivedMismatches,
+    "{}.received_mismatches",
+    facebook::fb303::ExportType::SUM);
+
+DEFINE_dynamic_timeseries(
+    raftChecksumReceivedCorruptAppendAttempts,
+    "{}.received_corrupt_append_attempts",
+    facebook::fb303::ExportType::SUM);
+
 } // namespace kudu
