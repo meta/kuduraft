@@ -398,7 +398,8 @@ DEFINE_dynamic_timeseries(
 // Leader, per event of a payload that stored checksums, with verification on:
 // each event counts in header_checks or missing_events, and header_mismatches
 // is the failing subset of header_checks. full_event_checks compare the CRC of
-// the bytes with the one built from the stored checksums, in WARNING only.
+// the bytes with the one built from the stored checksums, in WARNING and
+// ENABLE.
 DEFINE_dynamic_timeseries(
     raftChecksumHeaderChecks,
     "{}.header_checks",
@@ -432,8 +433,8 @@ DEFINE_dynamic_timeseries(
     facebook::fb303::ExportType::SUM);
 
 // Leader, per payload (transaction, rotation, no-op or config change): those
-// with a mismatch, and those rejected for it in ENABLE, each of which steps
-// the leader down.
+// with a mismatch, and those rejected for it in ENABLE or ENABLE_HEADERS_ONLY,
+// each of which steps the leader down.
 DEFINE_dynamic_timeseries(
     raftChecksumMismatchPayloads,
     "{}.mismatch_payloads",
