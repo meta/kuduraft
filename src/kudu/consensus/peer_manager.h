@@ -69,6 +69,8 @@ class PeerManager {
   void close();
 
  private:
+  friend class RaftConsensusTestPeer;
+
   std::string getLogPrefix() const;
 
   const std::string tabletId_;

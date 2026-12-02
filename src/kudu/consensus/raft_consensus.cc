@@ -1871,6 +1871,10 @@ Status RaftConsensus::update(
     throttleState_ = request->throttle_state();
     throttleStateReceivedAt_ = MonoTime::Now();
   }
+  // OK implies consensus is running, even when status() rejects the request.
+  if (s.ok()) {
+    roundHandler_->appendServerWarnings(response->mutable_server_warnings());
+  }
   if (PREDICT_FALSE(VLOG_IS_ON(1))) {
     if (request->ops().empty()) {
       VLOG_WITH_PREFIX(1) << "Replica replied to status only request. Replica: "
@@ -5715,6 +5719,16 @@ void RaftConsensus::handleProxyRequest(
         downstream_response.state_machine_metrics();
   }
 
+  // Also ahead of the degraded-proxy check: the leader accepts warnings on
+  // PROXY_MISSING_LOG_ENTRIES when the destination's UUID comes with them.
+  if (downstream_response.has_responder_uuid()) {
+    response->set_responder_uuid(downstream_response.responder_uuid());
+    if (downstream_response.has_server_warnings()) {
+      response->set_allocated_server_warnings(
+          downstream_response.release_server_warnings());
+    }
+  }
+
   if (proxy_error) {
     SetupErrorAndRespond(
         Status::Incomplete(
@@ -5726,9 +5740,6 @@ void RaftConsensus::handleProxyRequest(
   }
 
   // Proxy the response back to the caller.
-  if (downstream_response.has_responder_uuid()) {
-    response->set_responder_uuid(downstream_response.responder_uuid());
-  }
   if (downstream_response.has_responder_term()) {
     response->set_responder_term(downstream_response.responder_term());
   }

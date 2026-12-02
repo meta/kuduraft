@@ -326,6 +326,8 @@ class RpcPeerProxy : public PeerProxy {
   std::string peerName() const override;
 
  private:
+  friend class RaftConsensusTestPeer;
+
   std::unique_ptr<HostPort> hostport_;
   std::string peerUuid_;
   std::string localUuid_;

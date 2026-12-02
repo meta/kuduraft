@@ -1011,6 +1011,7 @@ class RaftConsensus : public std::enable_shared_from_this<RaftConsensus>,
       ThreadPool* raftPool);
 
  private:
+  friend class RaftConsensusTestPeer;
   friend class RaftConsensusQuorumTest;
   friend class tserver::TsTabletManager;
   friend class tserver::RaftConsensusManager;
@@ -1896,6 +1897,14 @@ class ConsensusRoundHandler {
   virtual Status canAppend(bool /*is_rotate*/ = false) const {
     return Status::OK();
   }
+
+  // Returns whether any warning is active.
+  [[nodiscard]] virtual bool hasServerWarnings() const {
+    return false;
+  }
+
+  // Appends every active warning to warnings.
+  virtual void appendServerWarnings(ServerWarningsPB* /*warnings*/) const {}
 };
 
 // Context for a consensus round on the LEADER side, typically created as an

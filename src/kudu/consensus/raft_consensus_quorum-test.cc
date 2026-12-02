@@ -1828,5 +1828,82 @@ TEST_F(RaftConsensusQuorumTest, TestAdmissionReservesUntilReleased) {
   EXPECT_EQ(datalossBoundHealth(*leader).reservedOps, 0);
 }
 
+TEST_F(RaftConsensusQuorumTest, AddsRoundHandlerWarningsToUpdateResponses) {
+  constexpr int kFollowerIndex = 0;
+  constexpr int kCallerIndex = 1;
+  // Unelected peers leave warning reads to the explicit updates below.
+  ASSERT_OK(buildConfig(2));
+  ASSERT_OK(startPeers());
+
+  shared_ptr<RaftConsensus> follower;
+  ASSERT_OK(peers_->getPeerByIdx(kFollowerIndex, &follower));
+  shared_ptr<RaftConsensus> caller;
+  ASSERT_OK(peers_->getPeerByIdx(kCallerIndex, &caller));
+  const auto generateWarnings = [](ServerWarningsPB* warnings) {
+    if (!warnings) {
+      return true;
+    }
+    auto* plsWarning = warnings->add_warnings();
+    plsWarning->set_code(ServerWarningPB::PLS_RECEIVED);
+    plsWarning->set_start_time(1234);
+    warnings->add_warnings()->set_code(ServerWarningPB::UNKNOWN);
+    return true;
+  };
+  const auto expectGeneratedWarnings = [](const ConsensusResponsePB& response) {
+    const auto& warnings = response.server_warnings().warnings();
+    ASSERT_EQ(warnings.size(), 2);
+    EXPECT_EQ(warnings[0].code(), ServerWarningPB::PLS_RECEIVED);
+    EXPECT_EQ(warnings[0].start_time(), 1234);
+    EXPECT_EQ(warnings[1].code(), ServerWarningPB::UNKNOWN);
+  };
+  txnFactories_[kFollowerIndex]->setServerWarningGenerator(generateWarnings);
+
+  ConsensusRequestPB request;
+  request.set_caller_term(follower->currentTerm() + 1);
+  request.set_caller_uuid(caller->peer_uuid());
+  request.set_committed_index(0);
+  request.set_all_replicated_index(0);
+
+  // A successful update reports this follower's UUID and current warnings,
+  // preserving non-PLS codes and the PLS timestamp.
+  ConsensusResponsePB response;
+  ASSERT_OK(follower->update(&request, &response));
+  ASSERT_FALSE(response.status().has_error());
+  EXPECT_EQ(response.responder_uuid(), follower->peer_uuid());
+  expectGeneratedWarnings(response);
+  EXPECT_EQ(txnFactories_[kFollowerIndex]->serverWarningsReadCount(), 1);
+
+  // When the round handler reports no warnings, a successful update reports a
+  // present, empty snapshot.
+  txnFactories_[kFollowerIndex]->setServerWarningGenerator({});
+  request.set_caller_term(follower->currentTerm());
+  response.Clear();
+  ASSERT_OK(follower->update(&request, &response));
+  EXPECT_FALSE(response.status().has_error());
+  ASSERT_TRUE(response.has_server_warnings());
+  EXPECT_TRUE(response.server_warnings().warnings().empty());
+  EXPECT_EQ(txnFactories_[kFollowerIndex]->serverWarningsReadCount(), 2);
+
+  // INVALID_TERM is an embedded error: update returns OK and still reports
+  // the follower's current warnings.
+  txnFactories_[kFollowerIndex]->setServerWarningGenerator(generateWarnings);
+  request.set_caller_term(follower->currentTerm() - 1);
+  response.Clear();
+  ASSERT_OK(follower->update(&request, &response));
+  ASSERT_TRUE(response.status().has_error());
+  EXPECT_EQ(response.status().error().code(), ConsensusErrorPB::INVALID_TERM);
+  EXPECT_EQ(response.responder_uuid(), follower->peer_uuid());
+  expectGeneratedWarnings(response);
+  EXPECT_EQ(txnFactories_[kFollowerIndex]->serverWarningsReadCount(), 3);
+
+  // Missing all_replicated_index returns non-OK and skips the warning check.
+  request.set_caller_term(follower->currentTerm());
+  request.clear_all_replicated_index();
+  response.Clear();
+  EXPECT_TRUE(follower->update(&request, &response).IsInvalidArgument());
+  EXPECT_FALSE(response.has_server_warnings());
+  EXPECT_EQ(txnFactories_[kFollowerIndex]->serverWarningsReadCount(), 3);
+}
+
 } // namespace consensus
 } // namespace kudu
