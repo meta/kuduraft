@@ -901,24 +901,43 @@ class TestTransactionFactory : public ConsensusRoundHandler {
     return true;
   }
 
+  void setRejectVotesOnServerWarnings(bool reject) {
+    rejectVotesOnServerWarnings_.store(reject, std::memory_order_relaxed);
+  }
+
+  bool shouldRejectVotesOnServerWarnings() const override {
+    return rejectVotesOnServerWarnings_.load(std::memory_order_relaxed);
+  }
+
+  std::atomic_bool serverWarningActive{false};
+
+  // Callback changes require no concurrent warning checks.
   void setServerWarningGenerator(
       std::function<bool(ServerWarningsPB*)> generator) {
     serverWarningGenerator_ = std::move(generator);
   }
 
   bool hasServerWarnings() const override {
-    return serverWarningGenerator_ && serverWarningGenerator_(nullptr);
+    serverWarningProbeCount_.fetch_add(1, std::memory_order_relaxed);
+    return serverWarningActive.load() ||
+        (serverWarningGenerator_ && serverWarningGenerator_(nullptr));
   }
 
   void appendServerWarnings(ServerWarningsPB* warnings) const override {
     serverWarningsReadCount_.fetch_add(1, std::memory_order_relaxed);
-    if (serverWarningGenerator_) {
+    if (serverWarningActive.load()) {
+      warnings->add_warnings()->set_code(ServerWarningPB::UNKNOWN);
+    } else if (serverWarningGenerator_) {
       (void)serverWarningGenerator_(warnings);
     }
   }
 
   int serverWarningsReadCount() const {
     return serverWarningsReadCount_.load(std::memory_order_relaxed);
+  }
+
+  int serverWarningProbeCount() const {
+    return serverWarningProbeCount_.load(std::memory_order_relaxed);
   }
 
   void replicateAsync(const std::shared_ptr<ConsensusRound>& round) {
@@ -941,8 +960,10 @@ class TestTransactionFactory : public ConsensusRoundHandler {
  private:
   std::unique_ptr<ThreadPool> pool_;
   RaftConsensus* consensus_;
+  std::atomic_bool rejectVotesOnServerWarnings_{true};
   std::function<bool(ServerWarningsPB*)> serverWarningGenerator_;
   mutable std::atomic<int> serverWarningsReadCount_{0};
+  mutable std::atomic<int> serverWarningProbeCount_{0};
 };
 
 // A stateful mock log that stores appended operations in memory

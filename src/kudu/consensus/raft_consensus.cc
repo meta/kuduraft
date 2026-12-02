@@ -2912,12 +2912,11 @@ Status RaftConsensus::requestVote(
   // 2. Only applies to flexi raft
   // 3. Heuristic has a kill switch
   // 4. Only applies to VOTERs which are in the same region as CANDIDATE
-  bool checkSrdLag = false;
-  if ((FLAGS_lag_threshold_for_request_vote != -1) && FLAGS_enable_flexi_raft) {
-    // single region dynamic mode, where quorum is in LEADER's region.
-    checkSrdLag = !candidateQuorumId.empty() &&
-        (peer_quorum_id(/*need_lock=*/false) == candidateQuorumId);
-  }
+  const bool candidateInLocalQuorum = FLAGS_enable_flexi_raft &&
+      !candidateQuorumId.empty() &&
+      peer_quorum_id(/*need_lock=*/false) == candidateQuorumId;
+  const bool checkSrdLag =
+      FLAGS_lag_threshold_for_request_vote != -1 && candidateInLocalQuorum;
 
   // Regular Raft protocol: Give vote if CANDIDATE is ahead of VOTER.
   bool voteYes = !OpIdLessThan(
@@ -2944,6 +2943,13 @@ Status RaftConsensus::requestVote(
               SecureShortDebugString(localLastLoggedOpId)),
           response);
     }
+  }
+
+  if (voteYes && state_ == kRunning && candidateInLocalQuorum &&
+      roundHandler_->shouldRejectVotesOnServerWarnings() &&
+      roundHandler_->hasServerWarnings()) {
+    return requestVoteRespondVoteWitheld(
+        request, hostnamePort, "voter has active server warnings", response);
   }
 
   // Record the term advancement if necessary. We don't do so in the case of

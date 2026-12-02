@@ -1898,6 +1898,10 @@ class ConsensusRoundHandler {
     return Status::OK();
   }
 
+  virtual bool shouldRejectVotesOnServerWarnings() const {
+    return false;
+  }
+
   // Returns whether any warning is active.
   [[nodiscard]] virtual bool hasServerWarnings() const {
     return false;

@@ -132,8 +132,8 @@ class RaftConsensusQuorumTest : public KuduTest {
 
   // Builds an initial configuration of 'num' elements.
   // All of the peers start as followers.
-  void buildInitialRaftConfigPb(int num) {
-    config_ = buildRaftConfigPb(num);
+  void buildInitialRaftConfigPb(int num, const vector<string>& quorumIds = {}) {
+    config_ = buildRaftConfigPb(num, quorumIds);
     config_.set_opid_index(kInvalidOpIdIndex);
     peers_.reset(new TestPeerMapManager(config_));
   }
@@ -171,7 +171,10 @@ class RaftConsensusQuorumTest : public KuduTest {
   }
 
   // Builds a configuration of 'num' voters.
-  RaftConfigPB buildRaftConfigPb(int num) {
+  RaftConfigPB buildRaftConfigPb(
+      int num,
+      const vector<string>& quorumIds = {}) {
+    CHECK(quorumIds.empty() || quorumIds.size() == static_cast<size_t>(num));
     RaftConfigPB raftConfig;
     for (int i = 0; i < num; i++) {
       RaftPeerPB* peerPb = raftConfig.add_peers();
@@ -180,6 +183,19 @@ class RaftConsensusQuorumTest : public KuduTest {
       HostPortPB* hp = peerPb->mutable_last_known_addr();
       hp->set_host(fmt::format("peer-{}.fake-domain-for-tests", i));
       hp->set_port(0);
+      if (!quorumIds.empty()) {
+        peerPb->mutable_attrs()->set_quorum_id(quorumIds[i]);
+      }
+    }
+    if (!quorumIds.empty()) {
+      auto* commitRule = raftConfig.mutable_commit_rule();
+      // CommitRulePB.mode is deprecated but still required.
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+      // @lint-ignore CLANGTIDY facebook-hte-Deprecated
+      commitRule->set_mode(QuorumMode::SINGLE_REGION_DYNAMIC);
+#pragma GCC diagnostic pop
+      commitRule->set_quorum_type(QuorumType::QUORUM_ID);
     }
     return raftConfig;
   }
@@ -241,9 +257,9 @@ class RaftConsensusQuorumTest : public KuduTest {
     return Status::OK();
   }
 
-  Status buildConfig(int num) {
+  Status buildConfig(int num, const vector<string>& quorumIds = {}) {
     RETURN_NOT_OK(buildFsManagersAndLogs(num));
-    buildInitialRaftConfigPb(num);
+    buildInitialRaftConfigPb(num, quorumIds);
     RETURN_NOT_OK(buildPeers());
     return Status::OK();
   }
@@ -267,8 +283,8 @@ class RaftConsensusQuorumTest : public KuduTest {
     return Status::OK();
   }
 
-  Status buildAndStartConfig(int num) {
-    RETURN_NOT_OK(buildConfig(num));
+  Status buildAndStartConfig(int num, const vector<string>& quorumIds = {}) {
+    RETURN_NOT_OK(buildConfig(num, quorumIds));
     RETURN_NOT_OK(startPeers());
 
     // Automatically elect the last node in the list.
@@ -1487,8 +1503,11 @@ TEST_F(RaftConsensusQuorumTest, TestReplicasEnforceTheLogMatchingProperty) {
 }
 
 // Test that RequestVote performs according to "spec".
+// Warning checks apply only to otherwise grantable fresh votes in the local
+// flexi quorum. Earlier Raft rejections and recorded-vote replies skip them.
 TEST_F(RaftConsensusQuorumTest, TestRequestVote) {
-  ASSERT_OK(buildAndStartConfig(3));
+  gflags::FlagSaver flagSaver;
+  ASSERT_OK(buildAndStartConfig(3, {"q0", "q0", "q1"}));
 
   OpId lastOpId;
   vector<std::shared_ptr<ConsensusRound>> rounds;
@@ -1505,6 +1524,13 @@ TEST_F(RaftConsensusQuorumTest, TestRequestVote) {
   const int kPeerIndex = 1;
   shared_ptr<RaftConsensus> peer;
   CHECK_OK(peers_->getPeerByIdx(kPeerIndex, &peer));
+  // Peer heartbeats can invoke this provider concurrently with the test.
+  auto* warningActive = &txnFactories_[kPeerIndex]->serverWarningActive;
+  FLAGS_enable_flexi_raft = true;
+  FLAGS_lag_threshold_for_request_vote = -1;
+  auto warningProbes = [&]() {
+    return txnFactories_[kPeerIndex]->serverWarningProbeCount();
+  };
   auto flushCount = [&]() {
     return peer->consensus_metadata_for_tests()->flushCountForTests();
   };
@@ -1516,7 +1542,9 @@ TEST_F(RaftConsensusQuorumTest, TestRequestVote) {
 
   // Test that the replica won't vote since it has recently heard from
   // a valid leader.
-  int flushCountBefore = flushCount();
+  auto flushCountBefore = flushCount();
+  warningActive->store(true);
+  const int warningProbesBeforeLeaderAlive = warningProbes();
   VoteResponsePB response;
   request.set_candidate_uuid(fsManagers_[0]->uuid());
   request.set_candidate_term(lastOpId.term() + 1);
@@ -1529,6 +1557,7 @@ TEST_F(RaftConsensusQuorumTest, TestRequestVote) {
       ConsensusErrorPB::LEADER_IS_ALIVE, response.consensus_error().code());
   ASSERT_EQ(0, flushCount() - flushCountBefore)
       << "A rejected vote should not flush metadata";
+  ASSERT_EQ(warningProbesBeforeLeaderAlive, warningProbes());
 
   // Test that replicas only vote yes for a single peer per term.
 
@@ -1536,6 +1565,26 @@ TEST_F(RaftConsensusQuorumTest, TestRequestVote) {
   // alive. This will allow the rest of the requests in the test to go through.
   flushCountBefore = flushCount();
   request.set_mode(ElectionMode::ELECT_EVEN_IF_LEADER_IS_ALIVE);
+  // An active warning withholds a fresh same-quorum vote without flushing
+  // metadata.
+  const int warningProbesBeforeRejection = warningProbes();
+  ASSERT_OK(peer->requestVote(
+      &request,
+      TabletVotingState({} /* , tablet::TABLET_DATA_READY */),
+      &response));
+  ASSERT_FALSE(response.vote_granted());
+  ASSERT_TRUE(response.has_consensus_error());
+  ASSERT_EQ(ConsensusErrorPB::UNKNOWN, response.consensus_error().code());
+  ASSERT_EQ(0, flushCount() - flushCountBefore)
+      << "A warning-rejected vote should not flush metadata";
+  ASSERT_EQ(warningProbesBeforeRejection + 1, warningProbes());
+
+  // Disabling warning rejection allows the same request without probing
+  // warnings.
+  txnFactories_[kPeerIndex]->setRejectVotesOnServerWarnings(false);
+  const int warningProbesBeforeGrant = warningProbes();
+  flushCountBefore = flushCount();
+  response.Clear();
   ASSERT_OK(peer->requestVote(
       &request,
       TabletVotingState({} /* , tablet::TABLET_DATA_READY */),
@@ -1546,10 +1595,16 @@ TEST_F(RaftConsensusQuorumTest, TestRequestVote) {
       kPeerIndex, lastOpId.term() + 1, fsManagers_[0]->uuid()));
   ASSERT_EQ(1, flushCount() - flushCountBefore)
       << "A granted vote should flush only once";
+  ASSERT_EQ(warningProbesBeforeGrant, warningProbes());
 
-  // Ensure we get same response for same term and same UUID.
+  // A recorded vote remains granted even with warning rejection enabled and
+  // an active warning. Replaying it neither probes warnings nor flushes
+  // metadata.
   response.Clear();
   flushCountBefore = flushCount();
+  warningActive->store(true);
+  const int warningProbesBeforeReplay = warningProbes();
+  txnFactories_[kPeerIndex]->setRejectVotesOnServerWarnings(true);
   ASSERT_OK(peer->requestVote(
       &request,
       TabletVotingState({} /* , tablet::TABLET_DATA_READY */),
@@ -1557,6 +1612,7 @@ TEST_F(RaftConsensusQuorumTest, TestRequestVote) {
   ASSERT_TRUE(response.vote_granted());
   ASSERT_EQ(0, flushCount() - flushCountBefore)
       << "Confirming a previous vote should not flush";
+  ASSERT_EQ(warningProbesBeforeReplay, warningProbes());
 
   // Ensure we get a "no" for a different candidate UUID for that term.
   flushCountBefore = flushCount();
@@ -1574,14 +1630,29 @@ TEST_F(RaftConsensusQuorumTest, TestRequestVote) {
       kPeerIndex, lastOpId.term() + 1, fsManagers_[0]->uuid()));
   ASSERT_EQ(0, flushCount() - flushCountBefore)
       << "Rejected votes for same term should not flush";
+  ASSERT_EQ(warningProbesBeforeReplay, warningProbes());
 
   //
   // Test that replicas refuse votes for an old term.
   //
 
+  // The active warning still blocks a fresh same-quorum vote in a higher term.
+  txnFactories_[kPeerIndex]->setRejectVotesOnServerWarnings(true);
+  request.set_candidate_uuid(fsManagers_[0]->uuid());
+  request.set_candidate_term(lastOpId.term() + 2);
+  response.Clear();
+  const int warningProbesBeforeRestoredRejection = warningProbes();
+  ASSERT_OK(peer->requestVote(&request, TabletVotingState({}), &response));
+  ASSERT_FALSE(response.vote_granted());
+  ASSERT_EQ(ConsensusErrorPB::UNKNOWN, response.consensus_error().code());
+  ASSERT_EQ(warningProbesBeforeRestoredRejection + 1, warningProbes());
+
   // Increase the term of our candidate, which will cause the voter replica to
   // increase its own term to match.
   flushCountBefore = flushCount();
+  // Clearing the warning allows the same request to persist its term and vote.
+  warningActive->store(false);
+  const int warningProbesBeforeNewTermGrant = warningProbes();
   request.set_candidate_uuid(fsManagers_[0]->uuid());
   request.set_candidate_term(lastOpId.term() + 2);
   response.Clear();
@@ -1595,11 +1666,14 @@ TEST_F(RaftConsensusQuorumTest, TestRequestVote) {
       kPeerIndex, lastOpId.term() + 2, fsManagers_[0]->uuid()));
   ASSERT_EQ(1, flushCount() - flushCountBefore)
       << "Accepted votes with increased term should flush once";
+  ASSERT_EQ(warningProbesBeforeNewTermGrant + 1, warningProbes());
 
   // Now try the old term.
   // Note: Use the peer who "won" the election on the previous term (peer 0),
   // although in practice the impl does not store historical vote data.
   flushCountBefore = flushCount();
+  warningActive->store(true);
+  const int warningProbesBeforeOldTerm = warningProbes();
   request.set_candidate_term(lastOpId.term() + 1);
   response.Clear();
   ASSERT_OK(peer->requestVote(
@@ -1614,6 +1688,7 @@ TEST_F(RaftConsensusQuorumTest, TestRequestVote) {
       kPeerIndex, lastOpId.term() + 2, fsManagers_[0]->uuid()));
   ASSERT_EQ(0, flushCount() - flushCountBefore)
       << "Rejected votes for old terms should not flush";
+  ASSERT_EQ(warningProbesBeforeOldTerm, warningProbes());
 
   // Ensure that replicas don't change term or flush any metadata for a
   // pre-election request, even when they vote "yes".
@@ -1625,7 +1700,11 @@ TEST_F(RaftConsensusQuorumTest, TestRequestVote) {
     RaftConsensus::LockGuard l(peer->consensusStateLock_);
     peer->withholdVotesUntil_ = MonoTime::Min();
   }
+  // A candidate in another quorum bypasses warning checks even while the voter
+  // has an active warning and warning rejection is enabled.
   flushCountBefore = flushCount();
+  const int warningProbesBeforeOtherQuorum = warningProbes();
+  request.set_candidate_uuid(fsManagers_[2]->uuid());
   request.set_candidate_term(lastOpId.term() + 3);
   request.set_mode(ElectionMode::PRE_ELECTION);
   response.Clear();
@@ -1640,6 +1719,7 @@ TEST_F(RaftConsensusQuorumTest, TestRequestVote) {
       kPeerIndex, lastOpId.term() + 2, fsManagers_[0]->uuid()));
   ASSERT_EQ(0, flushCount() - flushCountBefore)
       << "Pre-elections should not flush";
+  ASSERT_EQ(warningProbesBeforeOtherQuorum, warningProbes());
   request.set_mode(ElectionMode::NORMAL_ELECTION);
 
   //
@@ -1647,6 +1727,7 @@ TEST_F(RaftConsensusQuorumTest, TestRequestVote) {
   //
 
   flushCountBefore = flushCount();
+  const int warningProbesBeforeOldOp = warningProbes();
   request.set_candidate_uuid(fsManagers_[0]->uuid());
   request.set_candidate_term(lastOpId.term() + 3);
   request.mutable_candidate_status()->mutable_last_received()->CopyFrom(
@@ -1665,6 +1746,7 @@ TEST_F(RaftConsensusQuorumTest, TestRequestVote) {
       assertDurableTermWithoutVote(kPeerIndex, lastOpId.term() + 3));
   ASSERT_EQ(1, flushCount() - flushCountBefore)
       << "Rejected votes for old op index but new term should flush once.";
+  ASSERT_EQ(warningProbesBeforeOldOp, warningProbes());
 
   // Send a "heartbeat" to the peer. It should be rejected.
   ConsensusRequestPB req;
@@ -1679,6 +1761,28 @@ TEST_F(RaftConsensusQuorumTest, TestRequestVote) {
   ASSERT_EQ(ConsensusErrorPB::INVALID_TERM, res.status().error().code());
   LOG(INFO) << "Follower rejected old heartbeat, as expected: "
             << SecureShortDebugString(res);
+
+  // A candidate in another quorum bypasses warning checks even while the voter
+  // has an active warning and warning rejection is enabled.
+  request.set_candidate_uuid(fsManagers_[2]->uuid());
+  request.set_candidate_term(lastOpId.term() + 4);
+  request.mutable_candidate_status()->mutable_last_received()->CopyFrom(
+      lastOpId);
+  request.set_mode(ElectionMode::ELECT_EVEN_IF_LEADER_IS_ALIVE);
+  flushCountBefore = flushCount();
+  const int warningProbesBeforeOtherQuorumVote = warningProbes();
+  response.Clear();
+  ASSERT_OK(peer->requestVote(
+      &request,
+      TabletVotingState({} /* , tablet::TABLET_DATA_READY */),
+      &response));
+  ASSERT_TRUE(response.vote_granted());
+  ASSERT_EQ(lastOpId.term() + 4, response.responder_term());
+  ASSERT_NO_FATAL_FAILURE(assertDurableTermAndVote(
+      kPeerIndex, lastOpId.term() + 4, fsManagers_[2]->uuid()));
+  ASSERT_EQ(1, flushCount() - flushCountBefore)
+      << "A granted vote should flush only once";
+  ASSERT_EQ(warningProbesBeforeOtherQuorumVote, warningProbes());
 }
 
 // A MODIFY_PEER that sets only the standby marker on a voter, leaving out
@@ -1856,6 +1960,7 @@ TEST_F(RaftConsensusQuorumTest, AddsRoundHandlerWarningsToUpdateResponses) {
     EXPECT_EQ(warnings[0].start_time(), 1234);
     EXPECT_EQ(warnings[1].code(), ServerWarningPB::UNKNOWN);
   };
+  txnFactories_[kFollowerIndex]->setRejectVotesOnServerWarnings(false);
   txnFactories_[kFollowerIndex]->setServerWarningGenerator(generateWarnings);
 
   ConsensusRequestPB request;
