@@ -13,7 +13,6 @@
 
 // ----------------------------------------------------------------------
 // hash32StringWithSeed()
-// hash64StringWithSeed()
 // hash32NumWithSeed()
 // hash64NumWithSeed()
 //   These are Bob Jenkins' hash functions, one for 32 bit numbers
@@ -29,4 +28,3 @@
 
 // These slow down a lot if inlined, so do not inline them  --Sanjay
 uint32_t hash32StringWithSeed(const char* s, uint32_t len, uint32_t c);
-uint64_t hash64StringWithSeed(const char* s, uint32_t len, uint64_t c);

@@ -29,10 +29,6 @@ static inline uint32_t char2Unsigned(char c) {
   return static_cast<uint32_t>(static_cast<unsigned char>(c));
 }
 
-static inline uint64_t char2Unsigned64(char c) {
-  return static_cast<uint64_t>(static_cast<unsigned char>(c));
-}
-
 ATTRIBUTE_NO_SANITIZE_INTEGER
 uint32_t hash32StringWithSeed(const char* s, uint32_t len, uint32_t c) {
   uint32_t a, b;
@@ -120,60 +116,6 @@ uint32_t hash32StringWithSeed(const char* s, uint32_t len, uint32_t c) {
     }
     // clang-format on
   }
-  mix(a, b, c);
-  return c;
-}
-
-ATTRIBUTE_NO_SANITIZE_INTEGER
-uint64_t hash64StringWithSeed(const char* s, uint32_t len, uint64_t c) {
-  uint64_t a, b;
-  uint32_t keyLen;
-
-  a = b = 0xe08c1d668b756f82ULL; // the golden ratio; an arbitrary value
-
-  for (keyLen = len; keyLen >= 3 * sizeof(a);
-       keyLen -= 3 * static_cast<uint32_t>(sizeof(a)), s += 3 * sizeof(a)) {
-    a += word64At(s);
-    b += word64At(s + sizeof(a));
-    c += word64At(s + sizeof(a) * 2);
-    mix(a, b, c);
-  }
-
-  c += len;
-  // clang-format off
-  switch (keyLen) { // deal with rest.
-    case 23: c += char2Unsigned64(s[22]) << 56; [[fallthrough]];
-    case 22: c += char2Unsigned64(s[21]) << 48; [[fallthrough]];
-    case 21: c += char2Unsigned64(s[20]) << 40; [[fallthrough]];
-    case 20: c += char2Unsigned64(s[19]) << 32; [[fallthrough]];
-    case 19: c += char2Unsigned64(s[18]) << 24; [[fallthrough]];
-    case 18: c += char2Unsigned64(s[17]) << 16; [[fallthrough]];
-    case 17: c += char2Unsigned64(s[16]) <<  8; [[fallthrough]];
-      // the first byte of c is reserved for the length
-    case 16:
-      b += word64At(s + 8);
-      a += word64At(s);
-      break;
-    case 15: b += char2Unsigned64(s[14]) << 48; [[fallthrough]];
-    case 14: b += char2Unsigned64(s[13]) << 40; [[fallthrough]];
-    case 13: b += char2Unsigned64(s[12]) << 32; [[fallthrough]];
-    case 12: b += char2Unsigned64(s[11]) << 24; [[fallthrough]];
-    case 11: b += char2Unsigned64(s[10]) << 16; [[fallthrough]];
-    case 10: b += char2Unsigned64(s[ 9]) <<  8; [[fallthrough]];
-    case 9:  b += char2Unsigned64(s[ 8]);       [[fallthrough]];
-    case 8:
-      a += word64At(s);
-      break;
-    case 7: a += char2Unsigned64(s[6]) << 48; [[fallthrough]];
-    case 6: a += char2Unsigned64(s[5]) << 40; [[fallthrough]];
-    case 5: a += char2Unsigned64(s[4]) << 32; [[fallthrough]];
-    case 4: a += char2Unsigned64(s[3]) << 24; [[fallthrough]];
-    case 3: a += char2Unsigned64(s[2]) << 16; [[fallthrough]];
-    case 2: a += char2Unsigned64(s[1]) <<  8; [[fallthrough]];
-    case 1: a += char2Unsigned64(s[0]);
-      // case 0: nothing left to add
-  }
-  // clang-format on
   mix(a, b, c);
   return c;
 }
