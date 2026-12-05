@@ -17,8 +17,12 @@
 
 #include "kudu/security/tls_handshake.h"
 
+#include <atomic>
+#include <cstring>
 #include <memory>
+#include <optional>
 #include <string>
+#include <string_view>
 
 #include <openssl/ssl.h>
 #include <openssl/x509.h>
@@ -41,6 +45,35 @@ using std::unique_ptr;
 
 namespace kudu {
 namespace security {
+
+namespace {
+
+std::atomic<uint64_t> gTotalTlsHandshakes{0};
+std::atomic<uint64_t> gPqcTlsHandshakes{0};
+
+std::optional<std::string_view> getNegotiatedGroup(const SSL* ssl) {
+#if OPENSSL_VERSION_NUMBER >= 0x30200000L
+  if (ssl) {
+    if (const char* group = SSL_get0_group_name(const_cast<SSL*>(ssl));
+        group != nullptr) {
+      return std::string_view(group);
+    }
+  }
+#else
+  (void)ssl;
+#endif
+  return std::nullopt;
+}
+
+void recordHandshakeTelemetry(SSL* ssl) {
+  gTotalTlsHandshakes.fetch_add(1, std::memory_order_relaxed);
+  if (auto group = getNegotiatedGroup(ssl);
+      group.has_value() && group->find("MLKEM") != std::string_view::npos) {
+    gPqcTlsHandshakes.fetch_add(1, std::memory_order_relaxed);
+  }
+}
+
+} // namespace
 
 void TlsHandshake::setSslVerify() {
   SCOPED_OPENSSL_NO_PENDING_ERRORS;
@@ -117,6 +150,7 @@ Status TlsHandshake::sslHandshake(
 
   RETURN_NOT_OK(getCerts());
   RETURN_NOT_OK(verify(**socket));
+  recordHandshakeTelemetry(ssl_.get());
 
   // Get selected ALPN
   const unsigned char* data{nullptr};
@@ -174,6 +208,7 @@ Status TlsHandshake::continueHandshake(const string& recv, string* send) {
     // The handshake is done, but in the case of the server, we still need to
     // send the final response to the client.
     DCHECK_GE(send->size(), 0);
+    recordHandshakeTelemetry(ssl_.get());
     return Status::OK();
   }
   return Status::Incomplete("TLS Handshake incomplete");
@@ -323,6 +358,23 @@ string TlsHandshake::getCipherDescription() const {
   StripTrailingNewline(&ret);
   stripDupCharacters(&ret, ' ', 0);
   return ret;
+}
+
+string TlsHandshake::getGroup() const {
+  SCOPED_OPENSSL_NO_PENDING_ERRORS;
+  CHECK(hasStarted_);
+  if (auto group = getNegotiatedGroup(ssl_.get()); group.has_value()) {
+    return std::string(*group);
+  }
+  return "";
+}
+
+uint64_t TlsHandshake::totalHandshakes() {
+  return gTotalTlsHandshakes.load(std::memory_order_relaxed);
+}
+
+uint64_t TlsHandshake::pqcHandshakes() {
+  return gPqcTlsHandshakes.load(std::memory_order_relaxed);
 }
 
 } // namespace security

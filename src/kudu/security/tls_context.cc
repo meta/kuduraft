@@ -81,6 +81,15 @@ DEFINE_int32(
     "is used for TLS connections to and from clients and other servers.");
 TAG_FLAG(ipki_server_key_size, experimental);
 
+DEFINE_string(
+    rpc_tls_groups,
+    "",
+    "Colon-separated list of TLS key-exchange groups. Empty preserves OpenSSL "
+    "1.1.1 defaults on 1.1.1 and pins classical groups "
+    "(X25519:P-256:P-384:P-521) on OpenSSL >= 3.0 so library upgrades "
+    "introduce zero crypto algorithm change until hybrid PQC is enabled.");
+TAG_FLAG(rpc_tls_groups, advanced);
+
 DEFINE_bool(
     create_new_x509_store_each_time,
     false,
@@ -202,6 +211,32 @@ Status TlsContext::init() {
   OPENSSL_RET_NOT_OK(
       SSL_CTX_set_cipher_list(ctx_.get(), tlsCiphers_.c_str()),
       "failed to set TLS ciphers");
+
+#if OPENSSL_VERSION_NUMBER >= 0x30000000L
+  constexpr const char* kClassicalTlsGroups = "X25519:P-256:P-384:P-521";
+#endif
+  if (!FLAGS_rpc_tls_groups.empty()) {
+    if (SSL_CTX_set1_groups_list(ctx_.get(), FLAGS_rpc_tls_groups.c_str()) !=
+        1) {
+      // Degrade gracefully rather than failing TlsContext::init() and taking
+      // Raft down if a Phase 2 PQC group list reaches an older OpenSSL binary.
+      LOG(ERROR) << "Failed to apply --rpc_tls_groups='" << FLAGS_rpc_tls_groups
+                 << "': " << getOpenSslErrors()
+                 << "; falling back to classical TLS groups";
+      ERR_clear_error();
+#if OPENSSL_VERSION_NUMBER >= 0x30000000L
+      OPENSSL_RET_NOT_OK(
+          SSL_CTX_set1_groups_list(ctx_.get(), kClassicalTlsGroups),
+          "failed to set fallback classical TLS groups");
+#endif
+    }
+  } else {
+#if OPENSSL_VERSION_NUMBER >= 0x30000000L
+    OPENSSL_RET_NOT_OK(
+        SSL_CTX_set1_groups_list(ctx_.get(), kClassicalTlsGroups),
+        "failed to set default classical TLS groups");
+#endif
+  }
 
   // Enable ECDH curves. For OpenSSL 1.1.0 and up, this is done automatically.
 #ifndef OPENSSL_NO_ECDH

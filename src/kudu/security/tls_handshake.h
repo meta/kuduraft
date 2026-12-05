@@ -141,6 +141,15 @@ class TlsHandshake {
   // Only valid to call after the handshake is complete and before 'finish()'.
   std::string getCipherDescription() const;
 
+  // Retrieve the negotiated TLS key-exchange group name (OpenSSL >= 3.x).
+  // Returns an empty string on OpenSSL 1.1.1 or if unavailable.
+  std::string getGroup() const;
+
+  // Process-wide handshake-only counters (updated once per completed
+  // handshake; zero per-RPC overhead).
+  static uint64_t totalHandshakes();
+  static uint64_t pqcHandshakes();
+
  private:
   friend class TlsContext;
 

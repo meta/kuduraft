@@ -49,6 +49,7 @@ using SharedMutexReadPriorityTracked = folly::SharedMutexImpl<
 // IWYU pragma: no_include "kudu/security/cert.h"
 
 DECLARE_bool(create_new_x509_store_each_time);
+DECLARE_string(rpc_tls_groups);
 
 namespace kudu {
 namespace security {
