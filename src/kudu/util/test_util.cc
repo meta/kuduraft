@@ -101,8 +101,8 @@ KuduTest::KuduTest()
       // used in certificates. For uniformity, here 1024 RSA bit keys are used
       // as well. As for the TSK keys, 512 bits is the minimum since the SHA256
       // digest is used for token signing/verification.
-      {"ipki_server_key_size", "1024"},
-      {"ipki_ca_key_size", "1024"},
+      {"ipki_server_key_size", "2048"},
+      {"ipki_ca_key_size", "2048"},
       {"tsk_num_rsa_bits", "512"},
   };
   for (const auto& e : flagsForTests) {

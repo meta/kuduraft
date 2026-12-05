@@ -39,16 +39,9 @@ Status generateSelfSignedCaForTests(PrivateKey* caKey, Cert* caCert) {
   static const int64_t kRootCaCertExpirationSeconds = 24 * 60 * 60;
   // Create a key for the self-signed CA.
   //
-  // OpenSSL has a concept of "security levels" which, amongst other things,
-  // place certain restrictions on key strength. OpenSSL 1.0 defaults to level
-  // 0 (no restrictions) while 1.1 defaults to level 1, which requires RSA keys
-  // to have at least 1024 bits. For simplicity, we'll just use 1024 bits here,
-  // even though shorter keys would decrease test running time.
-  //
-  // See
-  // https://www.openssl.org/docs/man1.1.0/ssl/SSL_CTX_get_security_level.html
-  // for more details.
-  RETURN_NOT_OK(generatePrivateKey(1024, caKey));
+  // OpenSSL security levels place restrictions on key strength: OpenSSL 3.x
+  // defaults to level 2, which requires RSA keys to have at least 2048 bits.
+  RETURN_NOT_OK(generatePrivateKey(2048, caKey));
 
   CaCertRequestGenerator::Config config = {"test-ca-cn"};
   RETURN_NOT_OK(

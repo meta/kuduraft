@@ -90,6 +90,8 @@ Status CertRequestGeneratorBase::generateRequest(
   CHECK(initialized());
   auto req = sslMakeUnique(X509_REQ_new());
   OPENSSL_RET_NOT_OK(
+      X509_REQ_set_version(req.get(), 0), "error setting X509 request version");
+  OPENSSL_RET_NOT_OK(
       X509_REQ_set_pubkey(req.get(), key.getRawData()),
       "error setting X509 public key");
 
