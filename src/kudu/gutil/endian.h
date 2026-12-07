@@ -20,11 +20,6 @@
 // ---
 //
 //
-// Utility functions that depend on bytesex. We define htonll and ntohll,
-// as well as "Google" versions of all the standards: ghtonl, ghtons, and
-// so on. These functions do exactly the same as their standard variants,
-// but don't require including the dangerous netinet/in.h.
-//
 // Buffer routines will copy to and from buffers without causing
 // a bus error when the architecture requires differnt byte alignments
 #pragma once
@@ -50,47 +45,6 @@ inline uint64_t gbswap64(uint64_t hostInt) {
       (static_cast<uint64_t>(bswap_32(static_cast<uint32_t>(hostInt))) << 32);
 #endif // bswap_64
 }
-
-#ifdef IS_LITTLE_ENDIAN
-
-// Definitions for ntohl etc. that don't require us to include
-// netinet/in.h. We wrap bswap_32 and bswap_16 in functions rather
-// than just #defining them because in debug mode, gcc doesn't
-// correctly handle the (rather involved) definitions of bswap_32.
-// gcc guarantees that inline functions are as fast as macros, so
-// this isn't a performance hit.
-inline uint32_t ghtonl(uint32_t x) {
-  return bswap_32(x);
-}
-inline uint64_t ghtonll(uint64_t x) {
-  return gbswap64(x);
-}
-
-#elif defined IS_BIG_ENDIAN
-
-// These definitions are simpler on big-endian machines
-// These are functions instead of macros to avoid self-assignment warnings
-// on calls such as "i = ghtnol(i);".  This also provides type checking.
-inline uint32_t ghtonl(uint32_t x) {
-  return x;
-}
-inline uint64_t ghtonll(uint64_t x) {
-  return x;
-}
-
-#else
-#error \
-    "Unsupported bytesex: Either IS_BIG_ENDIAN or IS_LITTLE_ENDIAN must be defined"  // NOLINT
-#endif // bytesex
-
-// ntoh* and hton* are the same thing for any size and bytesex,
-// since the function is an involution, i.e., its own inverse.
-#define gntohl(x) ghtonl(x)
-#if !defined(__APPLE__)
-// This one is safe to take as it's an extension
-#define htonll(x) ghtonll(x)
-#define ntohll(x) htonll(x)
-#endif
 
 // Utilities to convert numbers between the current hosts's native byte
 // order and little-endian byte order
