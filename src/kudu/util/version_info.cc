@@ -40,10 +40,6 @@ string VersionInfo::getShortVersionInfo() {
   return KUDU_VERSION_STRING;
 }
 
-string VersionInfo::getVersionInfo() {
-  return fmt::format("kudu {} (rev {})", KUDU_VERSION_STRING, getGitHash());
-}
-
 string VersionInfo::getAllVersionInfo() {
   string ret = fmt::format(
       "kudu {}\n"

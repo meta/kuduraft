@@ -31,9 +31,6 @@ class VersionInfo {
   // Get a short version string ("1.2.3" or "1.9.3-SNAPSHOT").
   static std::string getShortVersionInfo();
 
-  // Get a version string ("kudu 1.2.3 (rev abcdef...)").
-  static std::string getVersionInfo();
-
   // Get a multi-line string including version info, build time, etc.
   static std::string getAllVersionInfo();
 
