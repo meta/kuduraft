@@ -8,7 +8,6 @@
 
 #include <string>
 
-#include "kudu/gutil/strings/ascii_ctype.h"
 #include "kudu/gutil/strings/stringpiece.h"
 
 // Given a string and a putative prefix, returns the string minus the
@@ -36,14 +35,6 @@ bool tryStripSuffixString(
 //    Good for keeping html characters or protocol characters (\t) out
 //    of places where they might cause a problem.
 // ----------------------------------------------------------------------
-inline void stripString(char* str, char remove, char replacewith) {
-  for (; *str; str++) {
-    if (*str == remove) {
-      *str = replacewith;
-    }
-  }
-}
-
 void stripString(std::string* s, StringPiece remove, char replacewith);
 
 // ----------------------------------------------------------------------
@@ -90,14 +81,6 @@ void StripTrailingWhitespace(std::string* s);
 //------------------------------------------------------------------------
 bool StripTrailingNewline(std::string* s);
 
-inline void StripWhiteSpace(char** str, int* len) {
-  // The "real" type for StripWhiteSpace is ForAll char types C, take
-  // (C, int) as input and return (C, int) as output.  We're using the
-  // cast here to assert that we can take a char*, even though the
-  // function thinks it's assigning to const char*.
-  StripWhiteSpace(const_cast<const char**>(str), len);
-}
-
 inline void StripWhiteSpace(StringPiece* str) {
   const char* data = str->data();
   int len = str->size();
@@ -106,61 +89,3 @@ inline void StripWhiteSpace(StringPiece* str) {
 }
 
 void StripWhiteSpace(std::string* str);
-
-namespace strings {
-
-template <typename Collection>
-inline void StripWhiteSpaceInCollection(Collection* collection) {
-  for (typename Collection::iterator it = collection->begin();
-       it != collection->end();
-       ++it) {
-    StripWhiteSpace(&(*it));
-  }
-}
-
-} // namespace strings
-
-// ----------------------------------------------------------------------
-// StripLeadingWhiteSpace
-//    "Removes" whitespace from beginning of string. Returns ptr to first
-//    non-whitespace character if one is present, NULL otherwise. Assumes
-//    "line" is null-terminated.
-// ----------------------------------------------------------------------
-
-inline const char* StripLeadingWhiteSpace(const char* line) {
-  // skip leading whitespace
-  while (asciiIsSpace(*line)) {
-    ++line;
-  }
-
-  if ('\0' == *line) { // end of line, no non-whitespace
-    return nullptr;
-  }
-
-  return line;
-}
-
-// StripLeadingWhiteSpace for non-const strings.
-inline char* StripLeadingWhiteSpace(char* line) {
-  return const_cast<char*>(
-      StripLeadingWhiteSpace(const_cast<const char*>(line)));
-}
-
-// ----------------------------------------------------------------------
-// SkipLeadingWhiteSpace
-//    Returns str advanced past white space characters, if any.
-//    Never returns NULL.  "str" must be terminated by a null character.
-// ----------------------------------------------------------------------
-inline const char* SkipLeadingWhiteSpace(const char* str) {
-  while (asciiIsSpace(*str)) {
-    ++str;
-  }
-  return str;
-}
-
-inline char* SkipLeadingWhiteSpace(char* str) {
-  while (asciiIsSpace(*str)) {
-    ++str;
-  }
-  return str;
-}
