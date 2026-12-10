@@ -5222,7 +5222,7 @@ Status RaftConsensus::setCurrentTermBootstrap(int64_t new_term) {
   cmeta_->setCurrentTerm(new_term);
   CHECK_OK(cmeta_->flush());
   if (voteLogger_) {
-    voteLogger_->advanceEpoch(new_term);
+    voteLogger_->advanceTerm(new_term);
   }
   return Status::OK();
 }
@@ -5249,7 +5249,7 @@ Status RaftConsensus::SetCurrentTermUnlocked(
 
   clearLeaderUnlocked();
   if (voteLogger_) {
-    voteLogger_->advanceEpoch(new_term);
+    voteLogger_->advanceTerm(new_term);
   }
 
   // Trigger term advancement callback

@@ -92,7 +92,7 @@ class VoteLoggerImplTest : public VoteLoggerInterface {
       const RaftConfigPB& config) {}
   void logVoteReceived(const VoteResponsePB& voteResponse) {}
   void logElectionDecided(const ElectionResult& electionResult) {}
-  void advanceEpoch(int64_t epoch) {}
+  void advanceTerm(int64_t term) {}
 };
 
 using ProxyMap = unordered_map<string, PeerProxy*>;

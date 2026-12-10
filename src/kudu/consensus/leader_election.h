@@ -649,7 +649,7 @@ class VoteLoggerInterface {
       const RaftConfigPB& config) = 0;
   virtual void logVoteReceived(const VoteResponsePB& voteResponse) = 0;
   virtual void logElectionDecided(const ElectionResult& electionResult) = 0;
-  virtual void advanceEpoch(int64_t epoch) = 0;
+  virtual void advanceTerm(int64_t term) = 0;
 };
 
 // Driver class to run a leader election.
