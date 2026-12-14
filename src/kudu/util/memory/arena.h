@@ -341,7 +341,7 @@ class ArenaBase<ThreadSafe>::Component {
   typename ArenaTraits<ThreadSafe>::OffsetType offset_;
   const size_t size_;
 
-#ifdef ADDRESS_SANITIZER
+#if defined(__SANITIZE_ADDRESS__) || defined(ADDRESS_SANITIZER)
   // Lock used around unpoisoning memory when ASAN is enabled.
   // ASAN does not support concurrent unpoison calls that may overlap a
   // particular memory word (8 bytes).
@@ -409,7 +409,7 @@ template <bool ThreadSafe>
 inline void ArenaBase<ThreadSafe>::Component::asanUnpoison(
     const void* addr,
     size_t size) {
-#ifdef ADDRESS_SANITIZER
+#if defined(__SANITIZE_ADDRESS__) || defined(ADDRESS_SANITIZER)
   std::lock_guard<SpinlockType> l(asanLock_);
   KUDU_ASAN_UNPOISON_MEMORY_REGION(addr, size);
 #endif

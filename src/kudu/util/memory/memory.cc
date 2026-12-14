@@ -52,7 +52,8 @@ static char dummyBuffer[0] = {};
 }
 
 Buffer::~Buffer() {
-#if !defined(NDEBUG) && !defined(ADDRESS_SANITIZER)
+#if !defined(NDEBUG) && !defined(__SANITIZE_ADDRESS__) && \
+    !defined(ADDRESS_SANITIZER)
   // "unrolling" the string "BAD" makes for a much more efficient
   // overwriteWithPattern call in debug mode, so we can keep this
   // useful bit of code without tests going slower!
