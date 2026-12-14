@@ -282,22 +282,6 @@
   ::kudu::CounterPrototype METRIC_##name(                      \
       ::kudu::MetricPrototype::CtorArgs(#entity, #name, label, unit, desc))
 
-#define METRIC_DEFINE_gauge_string(entity, name, label, unit, desc, ...) \
-  ::kudu::GaugePrototype<std::string> METRIC_##name(                     \
-      ::kudu::MetricPrototype::CtorArgs(                                 \
-          #entity, #name, label, unit, desc, ##__VA_ARGS__))
-#define METRIC_DEFINE_gauge_bool(entity, name, label, unit, desc, ...) \
-  ::kudu::GaugePrototype<bool> METRIC_##name(                          \
-      ::kudu::MetricPrototype::CtorArgs(                               \
-          #entity, #name, label, unit, desc, ##__VA_ARGS__))
-#define METRIC_DEFINE_gauge_int32(entity, name, label, unit, desc, ...) \
-  ::kudu::GaugePrototype<int32_t> METRIC_##name(                        \
-      ::kudu::MetricPrototype::CtorArgs(                                \
-          #entity, #name, label, unit, desc, ##__VA_ARGS__))
-#define METRIC_DEFINE_gauge_uint32(entity, name, label, unit, desc, ...) \
-  ::kudu::GaugePrototype<uint32_t> METRIC_##name(                        \
-      ::kudu::MetricPrototype::CtorArgs(                                 \
-          #entity, #name, label, unit, desc, ##__VA_ARGS__))
 #define METRIC_DEFINE_gauge_int64(entity, name, label, unit, desc, ...) \
   ::kudu::GaugePrototype<int64_t> METRIC_##name(                        \
       ::kudu::MetricPrototype::CtorArgs(                                \
@@ -306,11 +290,6 @@
   ::kudu::GaugePrototype<uint64_t> METRIC_##name(                        \
       ::kudu::MetricPrototype::CtorArgs(                                 \
           #entity, #name, label, unit, desc, ##__VA_ARGS__))
-#define METRIC_DEFINE_gauge_double(entity, name, label, unit, desc, ...) \
-  ::kudu::GaugePrototype<double> METRIC_##name(                          \
-      ::kudu::MetricPrototype::CtorArgs(                                 \
-          #entity, #name, label, unit, desc, ##__VA_ARGS__))
-
 #define METRIC_DEFINE_histogram(                                            \
     entity, name, label, unit, desc, max_val, num_sig_digits)               \
   ::kudu::HistogramPrototype METRIC_##name(                                 \
@@ -324,34 +303,8 @@
   extern ::kudu::MetricEntityPrototype METRIC_ENTITY_##name
 #define METRIC_DECLARE_counter(name) \
   extern ::kudu::CounterPrototype METRIC_##name
-#define METRIC_DECLARE_gauge_string(name) \
-  extern ::kudu::GaugePrototype<std::string> METRIC_##name
-#define METRIC_DECLARE_gauge_bool(name) \
-  extern ::kudu::GaugePrototype<bool> METRIC_##name
-#define METRIC_DECLARE_gauge_int32(name) \
-  extern ::kudu::GaugePrototype<int32_t> METRIC_##name
-#define METRIC_DECLARE_gauge_uint32(name) \
-  extern ::kudu::GaugePrototype<uint32_t> METRIC_##name
-#define METRIC_DECLARE_gauge_int64(name) \
-  extern ::kudu::GaugePrototype<int64_t> METRIC_##name
-#define METRIC_DECLARE_gauge_uint64(name) \
-  extern ::kudu::GaugePrototype<uint64_t> METRIC_##name
-#define METRIC_DECLARE_gauge_double(name) \
-  extern ::kudu::GaugePrototype<double> METRIC_##name
 #define METRIC_DECLARE_histogram(name) \
   extern ::kudu::HistogramPrototype METRIC_##name
-
-#if defined(__APPLE__)
-#define METRIC_DEFINE_gauge_size(entity, name, label, unit, desc, ...) \
-  ::kudu::GaugePrototype<size_t> METRIC_##name(                        \
-      ::kudu::MetricPrototype::CtorArgs(                               \
-          #entity, #name, label, unit, desc, ##__VA_ARGS__))
-#define METRIC_DECLARE_gauge_size(name) \
-  extern ::kudu::GaugePrototype<size_t> METRIC_##name
-#else
-#define METRIC_DEFINE_gauge_size METRIC_DEFINE_gauge_uint64
-#define METRIC_DECLARE_gauge_size METRIC_DECLARE_gauge_uint64
-#endif
 
 template <typename Type>
 class Singleton;
@@ -521,11 +474,6 @@ class MetricEntity {
   std::shared_ptr<FunctionGauge<T>> findOrCreateFunctionGauge(
       const GaugePrototype<T>* proto,
       const Callback<T()>& function);
-
-  // Return the metric instantiated from the given prototype, or NULL if none
-  // has been instantiated. Primarily used by tests trying to read metric
-  // values.
-  std::shared_ptr<Metric> findOrNull(const MetricPrototype& prototype) const;
 
   const std::string& id() const {
     return id_;
@@ -887,27 +835,6 @@ class Gauge : public Metric {
   DISALLOW_COPY_AND_ASSIGN(Gauge);
 };
 
-// Gauge implementation for string that uses locks to ensure thread safety.
-class StringGauge : public Gauge {
- public:
-  StringGauge(
-      const GaugePrototype<std::string>* proto,
-      std::string initialValue);
-  std::string value() const;
-  void setValue(const std::string& value);
-  virtual bool isUntouched() const override {
-    return false;
-  }
-
- protected:
-  virtual void writeValue(JsonWriter* writer) const override;
-
- private:
-  std::string value_;
-  mutable SimpleSpinlock lock_; // Guards value_
-  DISALLOW_COPY_AND_ASSIGN(StringGauge);
-};
-
 // Lock-free implementation for types that are convertible to/from int64_t.
 template <typename T>
 class AtomicGauge : public Gauge {
@@ -1189,7 +1116,6 @@ class Histogram : public Metric {
     return histogram_.get();
   }
 
-  uint64_t countInBucketForValueForTests(uint64_t value) const;
   uint64_t minValueForTests() const;
   uint64_t maxValueForTests() const;
   double meanValueForTests() const;
@@ -1206,23 +1132,6 @@ class Histogram : public Metric {
   const std::unique_ptr<HdrHistogram> histogram_;
   DISALLOW_COPY_AND_ASSIGN(Histogram);
 };
-
-// Measures a duration while in scope. Adds this duration to specified histogram
-// on destruction.
-class ScopedLatencyMetric {
- public:
-  // NOTE: the given histogram must live as long as this object.
-  // If 'latencyHist' is NULL, this turns into a no-op.
-  explicit ScopedLatencyMetric(Histogram* latencyHist);
-  ~ScopedLatencyMetric();
-
- private:
-  Histogram* latencyHist_;
-  MonoTime timeStarted_;
-};
-
-#define SCOPED_LATENCY_METRIC(_mtx, _h) \
-  ScopedLatencyMetric _h##_metric((_mtx) ? (_mtx)->_h.get() : NULL)
 
 ////////////////////////////////////////////////////////////
 // Inline implementations of template methods

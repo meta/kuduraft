@@ -179,13 +179,6 @@ void MetricEntity::checkInstantiation(const MetricPrototype* proto) const {
       << " (expected: " << proto->entityType() << ")";
 }
 
-std::shared_ptr<Metric> MetricEntity::findOrNull(
-    const MetricPrototype& prototype) const {
-  std::lock_guard<SimpleSpinlock> l(lock_);
-  auto it = metricMap_.find(&prototype);
-  return it != metricMap_.end() ? it->second : nullptr;
-}
-
 namespace {
 
 bool matchMetricInList(
@@ -563,30 +556,6 @@ Status Gauge::writeAsJson(JsonWriter* writer, const MetricJsonOptions& opts)
 }
 
 //
-// StringGauge
-//
-
-StringGauge::StringGauge(
-    const GaugePrototype<string>* proto,
-    string initialValue)
-    : Gauge(proto), value_(std::move(initialValue)) {}
-
-std::string StringGauge::value() const {
-  std::lock_guard<SimpleSpinlock> l(lock_);
-  return value_;
-}
-
-void StringGauge::setValue(const std::string& value) {
-  updateModificationEpoch();
-  std::lock_guard<SimpleSpinlock> l(lock_);
-  value_ = value;
-}
-
-void StringGauge::writeValue(JsonWriter* writer) const {
-  writer->String(value());
-}
-
-//
 // Counter
 //
 // This implementation is optimized by using a striped counter. See LongAdder
@@ -736,10 +705,6 @@ Status Histogram::getHistogramSnapshotPb(
   return Status::OK();
 }
 
-uint64_t Histogram::countInBucketForValueForTests(uint64_t value) const {
-  return histogram_->countInBucketForValue(value);
-}
-
 uint64_t Histogram::totalCount() const {
   return histogram_->totalCount();
 }
@@ -753,20 +718,6 @@ uint64_t Histogram::maxValueForTests() const {
 }
 double Histogram::meanValueForTests() const {
   return histogram_->meanValue();
-}
-
-ScopedLatencyMetric::ScopedLatencyMetric(Histogram* latencyHist)
-    : latencyHist_(latencyHist) {
-  if (latencyHist_) {
-    timeStarted_ = MonoTime::Now();
-  }
-}
-
-ScopedLatencyMetric::~ScopedLatencyMetric() {
-  if (latencyHist_ != nullptr) {
-    MonoTime timeNow = MonoTime::Now();
-    latencyHist_->increment((timeNow - timeStarted_).ToMicroseconds());
-  }
 }
 
 } // namespace kudu
