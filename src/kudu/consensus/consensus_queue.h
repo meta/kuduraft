@@ -1295,7 +1295,12 @@ class PeerMessageQueue {
   std::unique_ptr<ThreadPoolToken> raftPoolObserversToken_;
 
   // PB containing identifying information about the local peer.
+  // Guarded by queueLock_.
   RaftPeerPB localPeerPb_;
+
+  // localPeerPb_'s permanent_uuid, which never changes; read this instead of
+  // localPeerPb_ wherever queueLock_ is not held.
+  const std::string localUuid_;
 
   std::shared_ptr<RoutingTableContainer> routingTableContainer_;
 

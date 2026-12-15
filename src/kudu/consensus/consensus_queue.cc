@@ -569,6 +569,7 @@ PeerMessageQueue::PeerMessageQueue(
     const OpId& last_locally_committed)
     : raftPoolObserversToken_(std::move(raft_pool_observers_token)),
       localPeerPb_(std::move(local_peer_pb)),
+      localUuid_(localPeerPb_.permanent_uuid()),
       routingTableContainer_(std::move(routing_table_container)),
       tabletId_(std::move(tablet_id)),
       adjustVoterDistribution_(true),
@@ -577,7 +578,7 @@ PeerMessageQueue::PeerMessageQueue(
           std::make_shared<LogCache>(
               metric_entity,
               std::move(log),
-              localPeerPb_.permanent_uuid(),
+              localUuid_,
               tabletId_)),
       metrics_(metric_entity),
       timeManager_(std::move(time_manager)),
@@ -797,9 +798,7 @@ void PeerMessageQueue::trackLocalPeerUnlocked() {
   DCHECK(queueLock_.is_locked());
   RaftPeerPB* localPeerInConfig;
   Status s = getRaftConfigMember(
-      queueState_.active_config.get(),
-      localPeerPb_.permanent_uuid(),
-      &localPeerInConfig);
+      queueState_.active_config.get(), localUuid_, &localPeerInConfig);
   auto localCopy = localPeerPb_;
   if (!s.ok()) {
     // The local peer is not a member of the config. The queue requires the
@@ -819,10 +818,10 @@ void PeerMessageQueue::trackLocalPeerUnlocked() {
           queueState_.mode != LEADER,
       non_voter_in_consensus_queue,
       "Local peer {} is not a voter in config: {}",
-      localPeerPb_.permanent_uuid(),
+      localUuid_,
       queueState_.ToString());
-  if (peersMap_.contains(localPeerPb_.permanent_uuid())) {
-    untrackPeerUnlocked(localPeerPb_.permanent_uuid());
+  if (peersMap_.contains(localUuid_)) {
+    untrackPeerUnlocked(localUuid_);
   }
   trackPeerUnlocked(*localPeerInConfig, /*is_local_peer=*/true);
 }
@@ -887,7 +886,7 @@ void PeerMessageQueue::DoLocalPeerAppendFinished(
   // so that we don't need to construct this fake response, but this
   // seems to work for now.
   ConsensusResponsePB fake_response;
-  fake_response.set_responder_uuid(localPeerPb_.permanent_uuid());
+  fake_response.set_responder_uuid(localUuid_);
   *fake_response.mutable_status()->mutable_last_received() = id;
   *fake_response.mutable_status()->mutable_last_received_current_leader() = id;
   {
@@ -901,7 +900,7 @@ void PeerMessageQueue::DoLocalPeerAppendFinished(
   // cannot move the watermark.
   bool quorumConfirmationAdvanced = false;
   DoResponseFromPeer(
-      localPeerPb_.permanent_uuid(),
+      localUuid_,
       fake_response,
       /*rpcStart=*/std::nullopt,
       updatedCommitIndex,
@@ -2181,8 +2180,7 @@ bool PeerMessageQueue::WatchForSuccessorPeerNotified() {
 Status PeerMessageQueue::GetNextRoutingHopFromLeader(
     const string& dest_uuid,
     string* next_hop) const {
-  return routingTableContainer_->nextHop(
-      localPeerPb_.permanent_uuid(), dest_uuid, next_hop);
+  return routingTableContainer_->nextHop(localUuid_, dest_uuid, next_hop);
 }
 
 void PeerMessageQueue::updateFollowerWatermarks(
@@ -3568,7 +3566,7 @@ string PeerMessageQueue::logPrefixUnlocked() const {
   return fmt::format(
       "T {} P {} [{}]: ",
       tabletId_,
-      localPeerPb_.permanent_uuid(),
+      localUuid_,
       mode == LEADER ? "LEADER" : "NON_LEADER");
 }
 
