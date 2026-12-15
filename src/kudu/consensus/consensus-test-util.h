@@ -638,7 +638,9 @@ class TestPeerMapManager {
 // Allows to test remote peers by emulating an RPC.
 // Both the "remote" peer's RPC call and the caller peer's response are executed
 // asynchronously in a ThreadPool.
-class LocalTestPeerProxy : public TestPeerProxy {
+class LocalTestPeerProxy
+    : public TestPeerProxy,
+      public std::enable_shared_from_this<LocalTestPeerProxy> {
  public:
   LocalTestPeerProxy(
       std::string peerUuid,
@@ -655,9 +657,10 @@ class LocalTestPeerProxy : public TestPeerProxy {
       rpc::RpcController* controller,
       const rpc::ResponseCallback& callback) override {
     registerCallback(kUpdate, callback);
-    CHECK_OK(pool_->SubmitFunc(
-        boost::bind(
-            &LocalTestPeerProxy::sendUpdateRequest, this, request, response)));
+    auto self = shared_from_this();
+    CHECK_OK(pool_->SubmitFunc([self = std::move(self), request, response]() {
+      self->sendUpdateRequest(request, response);
+    }));
   }
 
   Status startElection(
@@ -673,9 +676,10 @@ class LocalTestPeerProxy : public TestPeerProxy {
       rpc::RpcController* /*controller*/,
       const rpc::ResponseCallback& callback) override {
     registerCallback(kRequestVote, callback);
-    CHECK_OK(pool_->SubmitFunc(
-        boost::bind(
-            &LocalTestPeerProxy::sendVoteRequest, this, request, response)));
+    auto self = shared_from_this();
+    CHECK_OK(pool_->SubmitFunc([self = std::move(self), request, response]() {
+      self->sendVoteRequest(request, response);
+    }));
   }
 
   template <class Response>
@@ -800,10 +804,10 @@ class LocalTestPeerProxyFactory : public PeerProxyFactory {
   Status newProxy(
       const consensus::RaftPeerPB& peerPb,
       std::shared_ptr<PeerProxy>* proxy) override {
-    LocalTestPeerProxy* newProxy =
-        new LocalTestPeerProxy(peerPb.permanent_uuid(), pool_.get(), peers_);
-    proxy->reset(newProxy);
-    proxies_.push_back(newProxy);
+    auto newProxy = std::make_shared<LocalTestPeerProxy>(
+        peerPb.permanent_uuid(), pool_.get(), peers_);
+    *proxy = newProxy;
+    proxies_.push_back(newProxy.get());
     return Status::OK();
   }
 
