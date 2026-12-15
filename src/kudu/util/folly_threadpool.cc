@@ -52,10 +52,11 @@ FollyThreadPoolToken::FollyThreadPoolToken(
     ThreadPool::ExecutionMode mode,
     ThreadPoolMetrics metrics)
     : metrics_(std::move(metrics)) {
+  auto state = state_.lock();
   if (mode == ThreadPool::ExecutionMode::Serial) {
-    executor_ = folly::SerialExecutor::create(std::move(executor));
+    state->executor = folly::SerialExecutor::create(std::move(executor));
   } else {
-    executor_ = std::move(executor);
+    state->executor = std::move(executor);
   }
 }
 
@@ -72,20 +73,30 @@ Status FollyThreadPoolToken::SubmitFunc(boost::function<void()> f) {
 }
 
 Status FollyThreadPoolToken::Submit(std::shared_ptr<Runnable> r) {
-  if (shutdown_.load(std::memory_order_acquire)) {
-    return Status::ServiceUnavailable("Token has been shut down");
+  folly::Executor::KeepAlive<folly::Executor> executor;
+  {
+    auto state = state_.lock();
+    if (state->shutdown) {
+      return Status::ServiceUnavailable("Token has been shut down");
+    }
+    executor = state->executor.copy();
   }
 
-  executor_->add([r = std::move(r)]() { r->run(); });
+  executor->add([r = std::move(r)]() { r->run(); });
   return Status::OK();
 }
 
 void FollyThreadPoolToken::Shutdown() {
-  shutdown_.store(true, std::memory_order_release);
-  // Release the KeepAlive. For Serial tokens this drops the SerialExecutor,
-  // which is necessary so that pool Shutdown (join()) can complete.
-  // Any pending tasks on a SerialExecutor will be discarded.
-  executor_ = {};
+  folly::Executor::KeepAlive<folly::Executor> executor;
+  {
+    auto state = state_.lock();
+    state->shutdown = true;
+    executor = std::move(state->executor);
+  }
+  // The KeepAlive is released on return, outside the lock. For Serial tokens
+  // this drops the token's reference to the SerialExecutor so pool Shutdown
+  // (join()) can complete; any task already accepted still runs because
+  // SerialExecutorImpl::Worker holds its own KeepAlive until the queue drains.
 }
 
 ////////////////////////////////////////////////////////////

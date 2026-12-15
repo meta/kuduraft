@@ -3,9 +3,11 @@
 
 #include <atomic>
 #include <memory>
+#include <mutex>
 #include <string>
 
 #include <folly/Executor.h>
+#include <folly/Synchronized.h>
 #include <folly/executors/CPUThreadPoolExecutor.h>
 
 #include "kudu/gutil/callback.h"
@@ -38,9 +40,16 @@ class FollyThreadPoolToken : public ThreadPoolToken {
   void Shutdown() override;
 
  private:
+  struct State {
+    bool shutdown = false;
+    // Empty once shut down.
+    folly::Executor::KeepAlive<folly::Executor> executor;
+  };
+
   ThreadPoolMetrics metrics_;
-  std::atomic<bool> shutdown_{false};
-  folly::Executor::KeepAlive<folly::Executor> executor_;
+  // Guards shutdown and executor together so Submit copies its own KeepAlive
+  // before Shutdown resets the token's KeepAlive.
+  folly::Synchronized<State, std::mutex> state_;
 
   DISALLOW_COPY_AND_ASSIGN(FollyThreadPoolToken);
 };

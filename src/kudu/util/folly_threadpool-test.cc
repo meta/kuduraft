@@ -214,6 +214,52 @@ TEST_F(FollyThreadPoolTest, TestTokenShutdown) {
   ASSERT_EQ(1, counter.load());
 }
 
+// Submissions racing a token's Shutdown either succeed or are refused, none
+// uses the executor Shutdown releases, and every accepted task runs before
+// pool Shutdown returns.
+TEST_F(FollyThreadPoolTest, TestTokenSubmitRacesShutdown) {
+  atomic<int> accepted(0);
+  atomic<int> executed(0);
+  for (auto mode :
+       {ThreadPool::ExecutionMode::Serial,
+        ThreadPool::ExecutionMode::Concurrent}) {
+    unique_ptr<ThreadPoolToken> token = pool_->NewToken(mode);
+    const int kNumThreads = 4;
+    // Each submitter counts down once it has submitted a task, so Shutdown
+    // runs while all of them are submitting.
+    std::latch submittingLatch(kNumThreads);
+    atomic<bool> stop(false);
+    vector<std::thread> submitters;
+    submitters.reserve(kNumThreads);
+    for (int i = 0; i < kNumThreads; ++i) {
+      submitters.emplace_back([&] {
+        bool counted = false;
+        while (!stop) {
+          Status s = token->SubmitFunc([&executed]() {
+            executed.fetch_add(1, std::memory_order_relaxed);
+          });
+          EXPECT_TRUE(s.ok() || s.isServiceUnavailable()) << s.ToString();
+          if (s.ok()) {
+            accepted.fetch_add(1, std::memory_order_relaxed);
+          }
+          if (!counted) {
+            submittingLatch.count_down();
+            counted = true;
+          }
+        }
+      });
+    }
+    submittingLatch.wait();
+    token->Shutdown();
+    stop = true;
+    for (auto& submitter : submitters) {
+      submitter.join();
+    }
+  }
+  pool_->Shutdown();
+  EXPECT_EQ(accepted.load(), executed.load());
+}
+
 // Test that submitting to a token after pool shutdown returns error.
 // Note: The token must be shut down before the pool to release the keep-alive.
 TEST_F(FollyThreadPoolTest, TestPoolShutdownAffectsTokens) {
