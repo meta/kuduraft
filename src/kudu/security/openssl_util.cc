@@ -45,13 +45,6 @@ namespace security {
 
 namespace {
 
-// Determine whether initialization was ever called.
-//
-// Thread safety:
-// - written by doInitializeOpenSsl (single-threaded, due to std::call_once)
-// - read by disableOpenSslInitialization (must not be concurrent with above)
-[[maybe_unused]] bool gSslIsInitialized = false;
-
 // If true, then we expect someone else has initialized SSL.
 //
 // Thread safety:
@@ -135,8 +128,6 @@ void doInitializeOpenSsl() {
     CRYPTO_set_locking_callback(LockingCB);
   }
 #endif
-
-  gSslIsInitialized = true;
 }
 
 } // anonymous namespace

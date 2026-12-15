@@ -93,8 +93,6 @@ namespace {
 
 SpinLock loggingMutex(base::kLinkerInitialized);
 
-[[maybe_unused]] int initialStderrSeverity;
-
 void flushCoverageOnExit() {
   // Coverage flushing is not re-entrant, but this might be called from a
   // crash signal context, so avoid re-entrancy.
@@ -222,11 +220,6 @@ void initGoogleLoggingSafe(const char* arg) {
         << ": must initialize gflags before glog";
     FLAGS_log_filename = gflags::ProgramInvocationShortName();
   }
-
-  // File logging: on.
-  // Stderr logging threshold: FLAGS_stderrthreshold.
-  // Sink logging: off.
-  initialStderrSeverity = FLAGS_stderrthreshold;
 
   // Ignore SIGPIPE early in the startup process so that threads writing to TLS
   // sockets do not crash when writing to a closed socket. See KUDU-1910.
