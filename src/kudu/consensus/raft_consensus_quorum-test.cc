@@ -77,6 +77,7 @@
 #include "kudu/util/test_macros.h"
 #include "kudu/util/test_util.h"
 #include "kudu/util/thread_restrictions.h"
+#include "kudu/util/threadpool-test-util.h"
 
 DECLARE_int32(raft_heartbeat_interval_ms);
 DECLARE_bool(enable_leader_failure_detection);
@@ -626,11 +627,13 @@ class RaftConsensusQuorumTest : public KuduTest {
   }
 
   ~RaftConsensusQuorumTest() {
-    // Shut every peer down before any is destroyed: shutdown() drains the
-    // queue's observer notifications, which call into the RaftConsensus.
+    // Shut every peer down and drain the raft pool before any peer is
+    // destroyed: shutdown() stops new observer notifications but does not wait
+    // for in-flight ones, which still call into RaftConsensus.
     for (const auto& [_, peer] : peers_->getPeerMapCopy()) {
       peer->shutdown();
     }
+    waitForPool(*raftPool_);
     peers_->clear();
     // TODO(modernization): Consider std::vector<std::unique_ptr<T>> for
     // automatic cleanup
@@ -1469,26 +1472,33 @@ TEST_F(RaftConsensusQuorumTest, TestReplicasEnforceTheLogMatchingProperty) {
   req.set_all_replicated_index(0);
 
   // Send a request with the next index.
+  const OpId firstOpId = MakeOpId(lastOpId.term(), lastOpId.index() + 1);
   ReplicateMsg* replicate = req.add_ops();
   replicate->set_timestamp(clock_->now().toUint64());
-  OpId* id = replicate->mutable_id();
-  id->set_term(lastOpId.term());
-  id->set_index(lastOpId.index() + 1);
+  replicate->mutable_id()->CopyFrom(firstOpId);
   replicate->set_op_type(NO_OP);
 
   // Since the req adds the next op, the leader must have also appended it.
-  req.set_last_idx_appended_to_leader(id->index());
+  req.set_last_idx_appended_to_leader(firstOpId.index());
 
   // Appending this message to peer0 should work and update
-  // its 'last_received' to 'id'.
+  // its 'last_received' to 'firstOpId'. update() extracts req's ops into the
+  // follower's log cache, so compare against the value copy.
   ASSERT_OK(follower->update(&req, &resp));
-  ASSERT_TRUE(OpIdEquals(resp.status().last_received(), *id));
+  ASSERT_TRUE(OpIdEquals(resp.status().last_received(), firstOpId));
   ASSERT_EQ(0, follower->queue_->metrics_.num_ops_behind_leader->value());
 
   // Now skip one message in the same term. The replica should
   // complain with the right error message.
-  req.mutable_preceding_id()->set_index(id->index() + 1);
-  id->set_index(id->index() + 2);
+  req.clear_ops();
+  resp.Clear();
+  const OpId skippedOpId = MakeOpId(firstOpId.term(), firstOpId.index() + 2);
+  req.mutable_preceding_id()->set_index(firstOpId.index() + 1);
+  ReplicateMsg* skippedReplicate = req.add_ops();
+  skippedReplicate->set_timestamp(clock_->now().toUint64());
+  skippedReplicate->mutable_id()->CopyFrom(skippedOpId);
+  skippedReplicate->set_op_type(NO_OP);
+  req.set_last_idx_appended_to_leader(skippedOpId.index());
   // Appending this message to peer0 should return a Status::OK
   // but should contain an error referring to the log matching property.
   ASSERT_OK(follower->update(&req, &resp));
