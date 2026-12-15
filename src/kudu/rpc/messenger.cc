@@ -21,6 +21,7 @@
 #include <functional>
 #include <ostream>
 #include <string>
+#include <tuple>
 #include <utility>
 
 #include <gflags/gflags.h>
@@ -413,6 +414,13 @@ Reactor* Messenger::remoteToReactor(const Sockaddr& remote) {
 }
 
 Status Messenger::Init() {
+  // Materialize the generated descriptor pool before reactor threads start.
+  // Protobuf's first DescriptorBuilder lazily registers FeatureSet extensions
+  // in its unsynchronized global ExtensionRegistry, which otherwise races with
+  // reactor threads parsing ErrorStatusPB extensions in
+  // FindRegisteredExtension.
+  std::ignore = ErrorStatusPB::descriptor();
+
   RETURN_NOT_OK(tlsContext_->init());
   for (Reactor* r : reactors_) {
     RETURN_NOT_OK(r->init());
