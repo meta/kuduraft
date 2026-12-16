@@ -514,13 +514,6 @@ class MetricEntity {
     return metricMap_.size();
   }
 
-  // Mark this entity as unpublished. This will cause the registry to retire its
-  // metrics and unregister it.
-  void unpublish() {
-    std::lock_guard<SimpleSpinlock> l(lock_);
-    published_ = false;
-  }
-
   bool published() {
     std::lock_guard<SimpleSpinlock> l(lock_);
     return published_;
