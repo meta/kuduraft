@@ -34,7 +34,7 @@ TEST_F(DebouncerTests, DebouncerTest) {
   for (int i = 0; i < 10; ++i) {
     scope.add(co_withExecutor(
         &threadedExecutor_,
-        folly::coro::co_invoke(([&, this]() -> folly::coro::Task<void> {
+        folly::coro::co_invoke(([&, this]() -> folly::coro::movable_task<void> {
           std::unique_lock guard(debouncer_, std::try_to_lock);
           enqueueExecuteLatch.count_down();
           if (guard.owns_lock()) {
