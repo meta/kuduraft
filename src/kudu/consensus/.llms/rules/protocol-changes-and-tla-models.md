@@ -28,7 +28,7 @@ When the change alters the protocol itself:
 …and the diff does not touch `fbcode/mysql_raft/tla/models/`, ask whether
 `models/dynamic/` needs an update, and whether
 `buck test fbcode//mysql_raft/tla:tla_fast_tests` passes. For a safety-rule
-change, ask for `tla_ci_tests`, which includes long-running models. If the
+change, ask for `tla_ci_tests`, which adds the CPU-heavy history and recovery-epoch suites (`tla_tests` also runs `tla_exhaustive_tests`). If the
 change fixes an incident-class bug, ask whether a seeded bug config with a
 `_bug`/`_correct` pair belongs in `tla/BUCK`.
 

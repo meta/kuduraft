@@ -4,7 +4,7 @@ metadata:
   oncalls: ['mysql_rap']
   strict: true
   apply_to_path: 'fbcode/kudu/consensus/.*\.(cc|h)$'
-  apply_to_content: '(committed_index|all_replicated_index|region_durable_index|majority_replicated_index|last_committed|preceding_id|watermark)'
+  apply_to_content: '(committed_index|all_replicated_index|region_durable_index|majority_replicated_index|last_committed|preceding_id|[Pp]recedingId|lastReceived|last_received|watermark)'
 ---
 
 # Follower watermarks never move backward
