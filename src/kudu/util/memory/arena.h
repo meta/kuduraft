@@ -345,7 +345,7 @@ class ArenaBase<ThreadSafe>::Component {
   // Lock used around unpoisoning memory when ASAN is enabled.
   // ASAN does not support concurrent unpoison calls that may overlap a
   // particular memory word (8 bytes).
-  typedef typename ArenaTraits<ThreadSafe>::SpinlockType SpinlockType;
+  using SpinlockType = typename ArenaTraits<ThreadSafe>::SpinlockType;
   SpinlockType asanLock_;
 #endif
   DISALLOW_COPY_AND_ASSIGN(Component);
