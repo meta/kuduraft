@@ -187,5 +187,52 @@ TEST(TlsGroupsTest, DefaultPinsClassicalAndInvalidFallsBackSafely) {
 #endif
 }
 
+TEST(TlsSocketTest, RecvAfterUncleanPeerCloseReturnsEconnreset) {
+  std::signal(SIGPIPE, SIG_IGN);
+  Cert serverCert;
+  PrivateKey serverKey;
+  ASSERT_NO_FATAL_FAILURE(makeSelfSignedCertAndKey(&serverCert, &serverKey));
+
+  TlsContext clientCtx;
+  TlsContext serverCtx;
+  ASSERT_OK(clientCtx.init());
+  ASSERT_OK(serverCtx.init());
+  ASSERT_OK(serverCtx.addTrustedCertificateUnlocked(serverCert));
+  ASSERT_OK(serverCtx.useCertificateAndKeyUnlocked(serverCert, serverKey));
+
+  TlsHandshake client;
+  TlsHandshake server;
+  ASSERT_OK(clientCtx.initiateHandshake(TlsHandshakeType::Client, &client));
+  ASSERT_OK(serverCtx.initiateHandshake(TlsHandshakeType::Server, &server));
+  client.setVerificationMode(TlsVerificationMode::VerifyNone);
+  server.setVerificationMode(TlsVerificationMode::VerifyNone);
+
+  int fds[2];
+  ASSERT_EQ(socketpair(AF_UNIX, SOCK_STREAM, 0, fds), 0);
+  auto clientSock = std::make_unique<Socket>(fds[0]);
+  auto serverSock = std::make_unique<Socket>(fds[1]);
+
+  Status serverStatus;
+  std::thread serverThread([&]() {
+    serverStatus = server.sslHandshake(&serverSock, /*isServer=*/true);
+  });
+  Status clientStatus = client.sslHandshake(&clientSock, /*isServer=*/false);
+  serverThread.join();
+  ASSERT_OK(clientStatus);
+  ASSERT_OK(serverStatus);
+
+  // Close the server's raw fd without sending TLS close_notify.
+  ::close(serverSock->release());
+
+  uint8_t buf[64];
+  int32_t nread = 0;
+  Status recvStatus;
+  do {
+    recvStatus = clientSock->recv(buf, sizeof(buf), &nread);
+  } while (recvStatus.ok() && nread == 0);
+  ASSERT_TRUE(recvStatus.IsNetworkError()) << recvStatus.ToString();
+  EXPECT_EQ(recvStatus.posixCode(), ECONNRESET) << recvStatus.ToString();
+}
+
 } // namespace security
 } // namespace kudu

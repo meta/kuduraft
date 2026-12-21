@@ -197,6 +197,17 @@ Status TlsSocket::recv(uint8_t* buf, int32_t amt, int32_t* nread) {
       *nread = 0;
       return Status::OK();
     }
+#ifdef SSL_R_UNEXPECTED_EOF_WHILE_READING
+    if (errorCode == SSL_ERROR_SSL) {
+      unsigned long err = ERR_peek_error();
+      if (ERR_GET_LIB(err) == ERR_LIB_SSL &&
+          ERR_GET_REASON(err) == SSL_R_UNEXPECTED_EOF_WHILE_READING) {
+        ERR_clear_error();
+        return Status::NetworkError(
+            errString, errnoToString(ECONNRESET), ECONNRESET);
+      }
+    }
+#endif
     if (errorCode == SSL_ERROR_SYSCALL && ERR_peek_error() == 0) {
       // From the OpenSSL docs:
       //   Some I/O error occurred.  The OpenSSL error queue may contain more
