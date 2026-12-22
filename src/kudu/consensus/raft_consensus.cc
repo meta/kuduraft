@@ -1414,6 +1414,13 @@ Status RaftConsensus::replicate(const std::shared_ptr<ConsensusRound>& round) {
   return Status::OK();
 }
 
+void RaftConsensus::waitForLogMutations() {
+  ThreadRestrictions::assertWaitAllowed();
+  // Every log mutation runs under consensusStateLock_, so acquiring it means
+  // none that started earlier is still running.
+  LockGuard lock(consensusStateLock_);
+}
+
 Status RaftConsensus::truncateCallbackWithRaftLock(
     int64_t* index_if_truncated,
     std::optional<int64_t> expected_term) {

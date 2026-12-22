@@ -493,6 +493,11 @@ class RaftConsensus : public std::enable_shared_from_this<RaftConsensus>,
   // This method can only be called on the leader, i.e. role() == LEADER
   Status replicate(const std::shared_ptr<ConsensusRound>& round);
 
+  // Returns once every append, truncation and commit callback (log rotation
+  // included) already running has finished. Purges and log reads are not
+  // waited for.
+  void waitForLogMutations();
+
   // Ensures that the consensus implementation is currently acting as LEADER,
   // and thus is allowed to submit operations to be prepared before they are
   // replicated. To avoid a time-of-check-to-time-of-use (TOCTOU) race, the
