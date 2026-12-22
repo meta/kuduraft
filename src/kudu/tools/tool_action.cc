@@ -169,10 +169,10 @@ string Mode::buildHelp(const vector<Mode*>& chain) const {
     msg += "  " + spacePad(lp.first, maxCommandLen);
     msg += "   ";
     appendHardWrapped(lp.second, maxCommandLen + 5, &msg);
-    msg += "\n";
+    msg += '\n';
   }
 
-  msg += "\n";
+  msg += '\n';
   return msg;
 }
 
@@ -267,13 +267,13 @@ string Action::buildHelp(const vector<Mode*>& chain, Action::HelpMode mode)
   for (const auto& param : args_.required) {
     usageMsg += fmt::format(" <{}>", param.name);
     descMsg += fakeDescribeOneFlag(param);
-    descMsg += "\n";
+    descMsg += '\n';
   }
   if (args_.variadic) {
     const ActionArgsDescriptor::Arg& param = args_.variadic.value();
     usageMsg += fmt::format(" <{}>...", param.name);
     descMsg += fakeDescribeOneFlag(param);
-    descMsg += "\n";
+    descMsg += '\n';
   }
   for (const auto& param : args_.optional) {
     gflags::CommandLineFlagInfo gflagInfo =
@@ -301,7 +301,7 @@ string Action::buildHelp(const vector<Mode*>& chain, Action::HelpMode mode)
       usageMsg += fmt::format(" [-{}=<{}>]", param.name, noun);
     }
     descMsg += gflags::DescribeOneFlag(gflagInfo);
-    descMsg += "\n";
+    descMsg += '\n';
   }
   if (mode == kUsageOnly) {
     return usageMsg;
