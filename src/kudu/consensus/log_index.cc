@@ -127,6 +127,9 @@ class LogIndex::IndexChunk {
   // Is this chunk file memory mapped?
   bool isMmapped() const;
 
+  // Flush the chunk file's data, including writes made through the mapping
+  Status sync();
+
  private:
   const string path_; // path of the underlying chunk file
   int fd_; // file descriptor
@@ -222,6 +225,14 @@ void LogIndex::IndexChunk::setEntry(
 
 bool LogIndex::IndexChunk::isMmapped() const {
   return (mapping_ != nullptr);
+}
+
+Status LogIndex::IndexChunk::sync() {
+  int ret;
+  // fdatasync suffices since open() fixes the size and fdatasync still
+  // persists the blocks that mapped writes allocate.
+  RETRY_ON_EINTR(ret, fdatasync(fd_));
+  return checkError(ret, "fdatasync");
 }
 
 ////////////////////////////////////////////////////////////
@@ -592,6 +603,30 @@ Status LogIndex::forEachInRange(
   }
 
   return Status::OK();
+}
+
+Status LogIndex::syncRange(int64_t beginIndex, int64_t endIndex) {
+  vector<std::shared_ptr<IndexChunk>> chunks;
+  {
+    std::lock_guard<simple_spinlock> l(openChunksLock_);
+    const int64_t endChunk = endIndex / entriesPerIndexChunk_;
+    for (auto it = openChunks_.lower_bound(beginIndex / entriesPerIndexChunk_);
+         it != openChunks_.end() && it->first <= endChunk;
+         ++it) {
+      chunks.push_back(it->second);
+    }
+  }
+
+  if (chunks.empty()) {
+    return Status::OK();
+  }
+
+  // The references keep each fd open even if gc() drops the chunk meanwhile.
+  for (const auto& chunk : chunks) {
+    RETURN_NOT_OK(chunk->sync());
+  }
+  // Persist directory entries for any newly created index chunk files.
+  return Env::Default()->SyncDir(baseDir_);
 }
 
 void LogIndex::gc(int64_t minIndexToRetain) {

@@ -16,10 +16,14 @@
 // under the License.
 
 #include <cstdint>
+#include <filesystem>
+#include <limits>
 #include <memory>
 #include <string>
+#include <system_error>
 #include <vector>
 
+#include <gflags/gflags.h>
 #include <gtest/gtest.h>
 
 #include "kudu/consensus/log_index.h"
@@ -158,6 +162,42 @@ TEST_F(LogIndexTest, TestRangeReadStopsAtFirstMissingEntry) {
   const std::vector<int64_t> expectedIndexes{1, 2};
   EXPECT_EQ(indexes, expectedIndexes);
   EXPECT_EQ(firstMissing, 3);
+}
+
+TEST_F(LogIndexTest, TestSyncRangeSkipsMissingChunks) {
+  index_->setNumEntriesPerChunkForTest(4);
+  for (int64_t index = 1; index <= 12; index++) {
+    ASSERT_OK(addEntry(MakeOpId(1, index), 1, index * 100));
+  }
+  index_->gc(8);
+
+  ASSERT_OK(index_->syncRange(0, std::numeric_limits<int64_t>::max()));
+  ASSERT_OK(index_->syncRange(5, 9));
+  EXPECT_FALSE(std::filesystem::exists(testDir_ + "/index.000000000"));
+  EXPECT_FALSE(std::filesystem::exists(testDir_ + "/index.000000001"));
+}
+
+TEST_F(LogIndexTest, TestSyncRangeSyncsBaseDirWhenChunksExist) {
+  const gflags::FlagSaver flagSaver;
+  ASSERT_FALSE(gflags::SetCommandLineOption("never_fsync", "false").empty());
+  index_->setNumEntriesPerChunkForTest(4);
+  ASSERT_OK(addEntry(MakeOpId(1, 1), 1, 100));
+  ASSERT_OK(index_->syncRange(0, 1));
+
+  // Move baseDir_ aside while keeping chunk 0's fd open so only SyncDir fails.
+  const std::filesystem::path movedDir = testDir_ + ".moved";
+  std::filesystem::rename(testDir_, movedDir);
+  struct RestoreDir {
+    const std::filesystem::path& from;
+    const std::filesystem::path& to;
+    ~RestoreDir() {
+      std::error_code ec;
+      std::filesystem::rename(from, to, ec);
+    }
+  } restore{movedDir, testDir_};
+
+  EXPECT_FALSE(index_->syncRange(0, 1).ok());
+  EXPECT_OK(index_->syncRange(100, 200));
 }
 
 TEST(LogIndexEntry, Comparison) {

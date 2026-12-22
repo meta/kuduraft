@@ -55,9 +55,10 @@ struct LogIndexEntry {
 // An on-disk structure which indexes from OpId index to the specific position
 // in the WAL which contains the latest ReplicateMsg for that index.
 //
-// This structure is on-disk but *not durable*. We use mmap()ed IO to write it
-// out, and never sync it to disk. Its only purpose is to allow random-reading
-// earlier entries from the log to serve to Raft followers.
+// This structure is on-disk but *not durable by default*. We use mmap()ed IO
+// to write it out, and never sync it to disk proactively. Its only purpose is
+// to allow random-reading earlier entries from the log to serve to Raft
+// followers.
 //
 // This class is thread-safe, but doesn't provide a memory barrier between
 // writers and readers. In other words, if a reader is expected to see an index
@@ -87,6 +88,11 @@ class LogIndex {
       int64_t maxEntriesPerBatch,
       const std::function<void(const LogIndexEntry&)>& callback,
       int64_t* firstMissingIndex);
+
+  // Sync the chunks holding beginIndex through endIndex, both inclusive, to
+  // disk. Chunks that don't exist are skipped, not created. The syncs run
+  // without openChunksLock_ held.
+  [[nodiscard]] Status syncRange(int64_t beginIndex, int64_t endIndex);
 
   // Indicate that we no longer need to retain information about indexes lower
   // than the given index. Note that the implementation is conservative and
