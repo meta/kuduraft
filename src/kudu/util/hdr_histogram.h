@@ -223,17 +223,6 @@ struct HistogramIterationValue {
         percentile(0.0),
         percentileLevelIteratedTo(0.0) {}
 
-  void reset() {
-    valueIteratedTo = 0;
-    valueIteratedFrom = 0;
-    countAtValueIteratedTo = 0;
-    countAddedInThisIterationStep = 0;
-    totalCountToThisValue = 0;
-    totalValueToThisValue = 0;
-    percentile = 0.0;
-    percentileLevelIteratedTo = 0.0;
-  }
-
   uint64_t valueIteratedTo;
   uint64_t valueIteratedFrom;
   uint64_t countAtValueIteratedTo;
