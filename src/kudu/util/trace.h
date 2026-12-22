@@ -96,21 +96,6 @@ class Trace;
 #define TRACE_COUNTER_SCOPE_LATENCY_US(counterName) \
   ::kudu::ScopedTraceLatencyCounter _scopedLatency(counterName)
 
-// Construct a constant C string counter name which acts as a sort of
-// coarse-grained histogram for trace metrics.
-#define BUCKETED_COUNTER_NAME(prefix, durationUs) \
-  [=]() -> const char* {                          \
-    if ((durationUs) >= 100 * 1000) {             \
-      return prefix "_gt_100_ms";                 \
-    } else if ((durationUs) >= 10 * 1000) {       \
-      return prefix "_10-100_ms";                 \
-    } else if ((durationUs) >= 1000) {            \
-      return prefix "_1-10_ms";                   \
-    } else {                                      \
-      return prefix "_lt_1ms";                    \
-    }                                             \
-  }();
-
 namespace kudu {
 
 class JsonWriter;
