@@ -773,9 +773,9 @@ void TraceEvent::appendValueAsJson(
       break;
     case TRACE_VALUE_TYPE_STRING:
     case TRACE_VALUE_TYPE_COPY_STRING:
-      *out += "\"";
+      *out += '\"';
       jsonEscape(value.asString ? value.asString : "NULL", out);
-      *out += "\"";
+      *out += '\"';
       break;
     default:
       LOG(FATAL) << "Don't know how to print this value";
@@ -800,9 +800,9 @@ void TraceEvent::appendAsJson(std::string* out) const {
   // Output argument names and values, stop at first NULL argument name.
   for (int i = 0; i < kTraceMaxNumArgs && argNames_[i]; ++i) {
     if (i > 0) {
-      *out += ",";
+      *out += ',';
     }
-    *out += "\"";
+    *out += '\"';
     *out += argNames_[i];
     *out += "\":";
 
@@ -812,7 +812,7 @@ void TraceEvent::appendAsJson(std::string* out) const {
       appendValueAsJson(argTypes_[i], argValues_[i], out);
     }
   }
-  *out += "}";
+  *out += '}';
 
   if (phase_ == TRACE_EVENT_PHASE_COMPLETE) {
     int64_t duration = duration_;
@@ -858,7 +858,7 @@ void TraceEvent::appendAsJson(std::string* out) const {
     *out += fmt::format(",\"s\":\"{}\"", scope);
   }
 
-  *out += "}";
+  *out += '}';
 }
 
 void TraceEvent::appendPrettyPrinted(std::ostringstream* out) const {

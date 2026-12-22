@@ -570,9 +570,9 @@ string commandlineFlagsIntoString(EscapeMode mode) {
     } else if (mode == EscapeMode::None) {
       retValue += f.name;
     }
-    retValue += "=";
+    retValue += '=';
     retValue += checkFlagAndRedact(f, mode);
-    retValue += "\n";
+    retValue += '\n';
   }
   return retValue;
 }
