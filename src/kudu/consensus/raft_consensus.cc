@@ -4700,6 +4700,8 @@ void RaftConsensus::completeConfigChangeRoundUnlocked(
 }
 
 void RaftConsensus::setAllowStartElection(bool val) {
+  ThreadRestrictions::assertWaitAllowed();
+  LockGuard l(consensusStateLock_);
   if (PREDICT_FALSE(persistentVars_->isStartElectionAllowed() != val)) {
     persistentVars_->setAllowStartElection(val);
     CHECK_OK(persistentVars_->flush());
@@ -4707,6 +4709,8 @@ void RaftConsensus::setAllowStartElection(bool val) {
 }
 
 bool RaftConsensus::isStartElectionAllowed() const {
+  ThreadRestrictions::assertWaitAllowed();
+  LockGuard l(consensusStateLock_);
   return persistentVars_->isStartElectionAllowed();
 }
 
