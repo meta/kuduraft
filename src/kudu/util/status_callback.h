@@ -45,10 +45,6 @@ extern void crashIfNotOkStatusCb(
     const std::string& message,
     const Status& status);
 
-// A closure (callback without arguments) that returns a Status indicating
-// whether it was successful or not.
-using StatusClosure = Callback<Status()>;
-
 } // namespace kudu
 
 #endif
