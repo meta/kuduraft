@@ -29,7 +29,6 @@ namespace kudu {
 
 class Env;
 class RandomAccessFile;
-class SequentialFile;
 class WritableFile;
 struct WritableFileOptions;
 
@@ -50,11 +49,6 @@ Status openFileForRandom(
     Env* env,
     const std::string& path,
     std::shared_ptr<RandomAccessFile>* file);
-
-Status openFileForSequential(
-    Env* env,
-    const std::string& path,
-    std::shared_ptr<SequentialFile>* file);
 
 // Returns Status::IOError with POSIX code ENOSPC if there is not sufficient
 // disk space to write 'bytes' bytes to the file system represented by 'path'.
@@ -118,12 +112,6 @@ Status syncAllParentDirs(
     Env* env,
     const std::vector<std::string>& dirs,
     const std::vector<std::string>& files);
-
-// Return a list of files within the given 'path'.
-Status listFilesInDir(
-    Env* env,
-    const std::string& path,
-    std::vector<std::string>* entries);
 
 } // namespace env_util
 } // namespace kudu

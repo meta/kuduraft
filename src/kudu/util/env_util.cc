@@ -116,16 +116,6 @@ Status openFileForRandom(
   return Status::OK();
 }
 
-Status openFileForSequential(
-    Env* env,
-    const string& path,
-    shared_ptr<SequentialFile>* file) {
-  unique_ptr<SequentialFile> r;
-  RETURN_NOT_OK(env->NewSequentialFile(path, &r));
-  file->reset(r.release());
-  return Status::OK();
-}
-
 // If any of the override gflags specifies an override for the given path, then
 // override the free bytes to match what is specified in the flag. See the
 // definitions of these test-only flags for more information.
@@ -342,20 +332,6 @@ Status syncAllParentDirs(
   for (const auto& d : toSync) {
     RETURN_NOT_OK_PREPEND(
         env->SyncDir(d), fmt::format("unable to synchronize directory {}", d));
-  }
-  return Status::OK();
-}
-
-Status listFilesInDir(Env* env, const string& path, vector<string>* entries) {
-  RETURN_NOT_OK(env->GetChildren(path, entries));
-  auto iter = entries->begin();
-  while (iter != entries->end()) {
-    if (*iter == "." || *iter == ".." ||
-        iter->find(kTmpInfix) != string::npos) {
-      iter = entries->erase(iter);
-      continue;
-    }
-    ++iter;
   }
   return Status::OK();
 }
