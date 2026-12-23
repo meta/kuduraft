@@ -27,17 +27,6 @@
 template <typename Type>
 class Singleton;
 
-#if defined(COMPILER_GCC)
-namespace BASE_HASH_NAMESPACE {
-template <>
-struct hash<kudu::Thread*> {
-  std::size_t operator()(kudu::Thread* value) const {
-    return reinterpret_cast<std::size_t>(value);
-  }
-};
-} // namespace BASE_HASH_NAMESPACE
-#endif
-
 namespace kudu {
 
 class RefCountedString;
@@ -162,9 +151,6 @@ class BASE_EXPORT TraceBufferChunk {
 
   uint32_t seq() const {
     return seq_;
-  }
-  size_t capacity() const {
-    return kTraceBufferChunkSize;
   }
   size_t size() const {
     return nextFree_;
@@ -369,12 +355,6 @@ class BASE_EXPORT TraceLog {
     return mode_ != kDisabled;
   }
 
-#if defined(OS_ANDROID)
-  void StartATrace();
-  void StopATrace();
-  void AddClockSyncMetadataEvent();
-#endif
-
   // Enabled state listeners give a callback when tracing is enabled or
   // disabled. This can be used to tie into other library's tracing systems
   // on-demand.
@@ -519,9 +499,6 @@ class BASE_EXPORT TraceLog {
   const unsigned char* getCategoryGroupEnabledInternal(const char* name);
   void addMetadataEventsWhileLocked();
 
-  TraceBuffer* traceBuffer() const {
-    return loggedEvents_.get();
-  }
   TraceBuffer* createTraceBuffer();
 
   std::string eventToConsoleMessage(
